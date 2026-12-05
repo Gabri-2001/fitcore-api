@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(39, version);
+        assertEquals(40, version);
     }
 
     @Autowired
@@ -106,6 +106,37 @@ class FlywayPostgresIntegrationTest {
         org.junit.jupiter.api.Assertions.assertNull(found.getCardioBlocks().get(1).getPrescription().getTargetDistanceMeters());
         assertEquals(2, jdbcTemplate.queryForObject("select count(*) from workout_template_cardio_blocks where template_id = ?", Integer.class, found.getId()));
         assertEquals(activitiesBefore, jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsAndReloadsCircuitWithSingleStationDefinitions() {
+        var template = new com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate(
+                "test-circuit-v40", 1, "Circuit test",
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.CONDITIONING,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                null, "integration test");
+        var station = new com.gabri.fitcoreapi.workout.domain.TrainingPrescription(
+                1, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.Unit.REPETITIONS, 8, 10,
+                com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL, 3, 4, 0);
+        var codes = java.util.List.of("airSquatBodyweight", "pushUpKneesBodyweight",
+                "gluteBridgeBodyweightFloor", "standingCalfRaiseBodyweight");
+        for (int i=0; i<codes.size(); i++)
+            template.addOption(i+1, 1, variantRepository.findByCodeAndActiveTrue(codes.get(i)).orElseThrow(), station, null, null);
+        template.addCircuit("Basic circuit", 1, 4, 2, 60, 120, "Comfortable pace");
+        templateRepository.saveAndFlush(template);
+        templateEntityManager.clear();
+        var found = templateRepository.findByCodeAndVersion("test-circuit-v40", 1).orElseThrow();
+        assertEquals(4, found.getPrimaryExercises().size());
+        assertEquals(1, found.getExecutionBlocks().size());
+        assertEquals(8L, found.getPlannedPrimarySets());
+        assertEquals(480L, found.getCircuits().getFirst().getPlannedRestSeconds());
+        assertEquals(codes, found.getExecutionBlocks().getFirst().steps().stream()
+                .map(s -> s.options().getFirst().getVariant().getCode()).toList());
+        assertEquals(4, jdbcTemplate.queryForObject("select count(*) from workout_template_exercises where template_id = ?", Integer.class, found.getId()));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from workout_template_circuits where template_id = ?", Integer.class, found.getId()));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> found.addCircuit("Stored", 1, 2, 2, 60, 120, null));
     }
 
     @Test

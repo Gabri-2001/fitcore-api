@@ -39,6 +39,15 @@ public class WorkoutDayTemplate extends BaseEntity {
     @OrderBy("blockOrder ASC")
     private List<WorkoutTemplateCardioBlock> cardioBlocks = new ArrayList<>();
 
+    @OneToMany(mappedBy = "template", cascade = CascadeType.PERSIST)
+    @OrderBy("firstExerciseOrder ASC")
+    private List<WorkoutTemplateCircuit> circuits = new ArrayList<>();
+
+    /** A sequential step or a group of circuit stations, executed in rounds. */
+    public record ExecutionBlock(int order, List<OrderedStep> steps, WorkoutTemplateCircuit circuit) {
+        public boolean isCircuit() { return circuit != null; }
+    }
+
     /** One ordered step: either one exercise slot with alternatives, or one cardio block. */
     public record OrderedStep(int order, List<WorkoutTemplateExercise> options,
                               WorkoutTemplateCardioBlock cardioBlock) {
@@ -76,6 +85,8 @@ public class WorkoutDayTemplate extends BaseEntity {
             throw new IllegalArgumentException("Template steps must be contiguous");
         if (optionOrder != slot.size() + 1)
             throw new IllegalArgumentException("Primary option must precede alternatives");
+        if (circuits.stream().anyMatch(c -> c.contains(exerciseOrder)))
+            requireCircuitStationPrescription(prescription);
         exercises.add(new WorkoutTemplateExercise(this, exerciseOrder, optionOrder, variant,
                 prescription, rationale, requirementNotes));
     }
@@ -87,6 +98,66 @@ public class WorkoutDayTemplate extends BaseEntity {
         if (order < 1 || order != lastStepOrder() + 1)
             throw new IllegalArgumentException("Template steps must be contiguous");
         cardioBlocks.add(new WorkoutTemplateCardioBlock(this, order, prescription, instructions));
+    }
+
+    /**
+     * Group already defined exercise slots. Every option must be one set per round
+     * with zero individual rest; the circuit owns transition and round recovery.
+     */
+    public void addCircuit(String name, int firstOrder, int lastOrder, int rounds,
+            int transitionRestSeconds, int roundRestSeconds, String instructions) {
+        if (getId() != null) throw new IllegalStateException("Create a new template version to change a stored definition");
+        if (dayType == WorkoutDayType.REST)
+            throw new IllegalArgumentException("Rest templates must remain empty");
+        var circuit = new WorkoutTemplateCircuit(this, name, firstOrder, lastOrder,
+                rounds, transitionRestSeconds, roundRestSeconds, instructions);
+        if (lastOrder > lastStepOrder())
+            throw new IllegalArgumentException("Define circuit stations before grouping them");
+        if (circuits.stream().anyMatch(c -> firstOrder <= c.getLastExerciseOrder()
+                && lastOrder >= c.getFirstExerciseOrder()))
+            throw new IllegalArgumentException("Circuits cannot overlap or nest");
+        var stations = getOrderedSteps().stream().filter(s -> circuit.contains(s.order())).toList();
+        if (stations.size() != (long) lastOrder - firstOrder + 1 || stations.stream().anyMatch(OrderedStep::isCardio))
+            throw new IllegalArgumentException("Circuit requires contiguous exercise slots without cardio blocks");
+        for (var station : stations)
+            for (var option : station.options()) requireCircuitStationPrescription(option.getPrescription());
+        circuits.add(circuit);
+    }
+
+    private static void requireCircuitStationPrescription(TrainingPrescription prescription) {
+        Objects.requireNonNull(prescription);
+        if (prescription.getSets() != 1 || prescription.getRestSeconds() != 0)
+            throw new IllegalArgumentException("Circuit station options require one set per round and circuit-owned rest");
+    }
+
+    public List<WorkoutTemplateCircuit> getCircuits() {
+        return circuits.stream().sorted(java.util.Comparator
+                .comparingInt(WorkoutTemplateCircuit::getFirstExerciseOrder)).toList();
+    }
+
+    /** Canonical execution order; do not execute the flat catalogue slots independently. */
+    public List<ExecutionBlock> getExecutionBlocks() {
+        var steps = getOrderedSteps();
+        var blocks = new ArrayList<ExecutionBlock>();
+        for (var step : steps) {
+            var circuit = getCircuits().stream().filter(c -> c.contains(step.order())).findFirst().orElse(null);
+            if (circuit == null) blocks.add(new ExecutionBlock(step.order(), List.of(step), null));
+            else if (step.order() == circuit.getFirstExerciseOrder())
+                blocks.add(new ExecutionBlock(step.order(),
+                        steps.stream().filter(s -> circuit.contains(s.order())).toList(), circuit));
+        }
+        return List.copyOf(blocks);
+    }
+
+    /** Exercise-set count for primary options; includes mobility, excludes continuous cardio. */
+    public long getPlannedPrimarySets() {
+        long sets = 0;
+        for (var block : getExecutionBlocks()) {
+            if (block.isCircuit()) sets += block.circuit().getPlannedStationSets();
+            else for (var step : block.steps())
+                if (!step.isCardio()) sets += step.options().getFirst().getPrescription().getSets();
+        }
+        return sets;
     }
 
     private int lastStepOrder() {

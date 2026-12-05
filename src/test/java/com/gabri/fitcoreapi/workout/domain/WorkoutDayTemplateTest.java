@@ -111,4 +111,61 @@ class WorkoutDayTemplateTest {
         assertEquals("BIKE", CardioPrescription.Modality.STATIONARY_BIKE.getActivityType());
         assertEquals("TREADMILL", CardioPrescription.Modality.TREADMILL_WALK.getActivityType());
     }
+
+    private TrainingPrescription station() {
+        return new TrainingPrescription(1, REPETITIONS, 8, 12, TOTAL, 3, 4, 0);
+    }
+
+    @Test void groupsStationsAndCountsRoundsExactlyOnce() {
+        var t = template(WorkoutDayType.CONDITIONING);
+        var a = variant("a", "REPETITIONS", Laterality.BILATERAL);
+        var b = variant("b", "REPETITIONS", Laterality.BILATERAL);
+        t.addCardioBlock(1, walk(CardioPrescription.Phase.WARM_UP, CardioPrescription.Intensity.EASY), null);
+        for (int i=2; i<=5; i++) t.addOption(i, 1, a, station(), null, null);
+        t.addCircuit("Basic", 2, 5, 2, 60, 120, null);
+        t.addOption(3, 2, b, station(), null, null);
+        t.addOption(6, 1, b, reps(), null, null);
+        t.addCardioBlock(7, walk(CardioPrescription.Phase.COOL_DOWN, CardioPrescription.Intensity.EASY), null);
+        assertEquals(java.util.List.of(1,2,6,7), t.getExecutionBlocks().stream()
+                .map(WorkoutDayTemplate.ExecutionBlock::order).toList());
+        var block = t.getExecutionBlocks().get(1);
+        assertTrue(block.isCircuit());
+        assertEquals(4, block.steps().size());
+        assertEquals(2, block.steps().get(1).options().size());
+        assertEquals(8L, block.circuit().getPlannedStationSets());
+        assertEquals(480L, block.circuit().getPlannedRestSeconds());
+        assertEquals(10L, t.getPlannedPrimarySets());
+        assertEquals(7, t.getOrderedSteps().size());
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Overlap", 3, 4, 2, 60, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addOption(4, 2, b, reps(), null, null));
+    }
+
+    @Test void rejectsInvalidCircuitMembershipAndDosage() {
+        var t = template(WorkoutDayType.CONDITIONING);
+        var a = variant("a", "REPETITIONS", Laterality.BILATERAL);
+        t.addOption(1, 1, a, station(), null, null);
+        t.addCardioBlock(2, walk(CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.MODERATE), null);
+        t.addOption(3, 1, a, reps(), null, null);
+        t.addOption(4, 1, a, station(), null, null);
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Cardio inside", 1, 3, 2, 60, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Multiple sets", 3, 4, 2, 60, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Missing", 4, 5, 2, 60, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Single", 1, 1, 2, 60, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Zero rounds", 3, 4, 0, 60, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCircuit("Negative rest", 3, 4, 2, -1, 120, null));
+        assertThrows(IllegalArgumentException.class, () -> template(WorkoutDayType.REST).addCircuit("Rest", 1, 2, 2, 60, 120, null));
+        assertTrue(t.getCircuits().isEmpty());
+    }
+
+    @Test void separateCircuitsAndSingleRoundHaveCorrectRecovery() {
+        var t = template(WorkoutDayType.CONDITIONING);
+        var a = variant("a", "REPETITIONS", Laterality.BILATERAL);
+        for (int i=1; i<=4; i++) t.addOption(i, 1, a, station(), null, null);
+        t.addCircuit("First", 1, 2, 1, 30, 120, null);
+        t.addCircuit("Second", 3, 4, 3, 30, 120, null);
+        assertEquals(2, t.getExecutionBlocks().size());
+        assertEquals(8L, t.getPlannedPrimarySets());
+        assertEquals(30L, t.getCircuits().getFirst().getPlannedRestSeconds());
+        assertEquals(330L, t.getCircuits().getLast().getPlannedRestSeconds());
+    }
 }
