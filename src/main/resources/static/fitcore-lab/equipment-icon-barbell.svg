@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="Barra olímpica">
+<title>Barra olímpica</title><defs>
+ <radialGradient id="mint" cx="30%" cy="20%" r="90%">
+  <stop stop-color="#fbfdf8"/><stop offset=".58" stop-color="#eef9e8"/><stop offset="1" stop-color="#dcefd3"/>
+ </radialGradient>
+ <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#53665d"/><stop offset=".19" stop-color="#213c31"/><stop offset=".42" stop-color="#0e2820"/><stop offset=".7" stop-color="#2a4438"/><stop offset="1" stop-color="#071910"/>
+ </linearGradient>
+ <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#697f79"/><stop offset=".12" stop-color="#f1faf9"/>
+  <stop offset=".3" stop-color="#9aaea8"/><stop offset=".55" stop-color="#455952"/>
+  <stop offset=".78" stop-color="#d8e1de"/><stop offset="1" stop-color="#4c625a"/>
+ </linearGradient>
+ <linearGradient id="lime" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#e5ff94"/><stop offset=".37" stop-color="#bdf15a"/>
+  <stop offset=".75" stop-color="#83d420"/><stop offset="1" stop-color="#387e24"/>
+ </linearGradient>
+ <pattern id="knurl" width="7" height="7" patternUnits="userSpaceOnUse">
+  <path d="M-1 5L5-1M2 8L8 2" stroke="#30483f" stroke-opacity=".48" stroke-width=".75"/>
+  <path d="M0 0L7 7" stroke="#eff9ef" stroke-opacity=".32" stroke-width=".65"/>
+ </pattern>
+ <filter id="drop" x="-25%" y="-35%" width="150%" height="175%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+  <feOffset in="blur" dy="4" result="offset"/>
+  <feComponentTransfer in="offset" result="faded"><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+  <feMerge><feMergeNode in="faded"/><feMergeNode in="SourceGraphic"/></feMerge>
+ </filter>
+ <clipPath id="circle"><circle cx="180" cy="180" r="170"/></clipPath>
+</defs>
+<g clip-path="url(#circle)"><circle cx="180" cy="180" r="170" fill="url(#mint)"/><circle cx="180" cy="180" r="169" fill="none" stroke="#cbe5c2" stroke-width="2"/>
+
+<ellipse cx="180" cy="251" rx="134" ry="15" fill="#789d73" opacity=".17"/>
+<g filter="url(#drop)">
+<rect x="36" y="169" width="288" height="22" rx="9" fill="url(#metal)" stroke="#4b665a" stroke-width="1.6"/>
+<rect x="121" y="170" width="118" height="20" rx="2" fill="url(#knurl)"/>
+<rect x="114" y="169" width="5" height="22" fill="#a2c6af" opacity=".8"/>
+<rect x="241" y="169" width="5" height="22" fill="#a2c6af" opacity=".8"/>
+<g transform="translate(63 0)">
+ <rect x="-18" y="126" width="35" height="109" rx="13" fill="url(#plate)" stroke="#0c251a" stroke-width="2"/>
+ <rect x="-12" y="130" width="23" height="101" rx="11" fill="none" stroke="url(#lime)" stroke-width="4"/>
+ <path d="M-7 134V223" stroke="#9eafa3" stroke-opacity=".55" stroke-width="2.5"/>
+ <rect x="-21" y="158" width="9" height="45" rx="4" fill="url(#metal)"/>
+ </g><g transform="translate(297 0)">
+ <rect x="-18" y="126" width="35" height="109" rx="13" fill="url(#plate)" stroke="#0c251a" stroke-width="2"/>
+ <rect x="-12" y="130" width="23" height="101" rx="11" fill="none" stroke="url(#lime)" stroke-width="4"/>
+ <path d="M-7 134V223" stroke="#9eafa3" stroke-opacity=".55" stroke-width="2.5"/>
+ <rect x="-21" y="158" width="9" height="45" rx="4" fill="url(#metal)"/>
+ </g>
+<rect x="42" y="176" width="10" height="9" rx="2" fill="url(#metal)"/>
+<rect x="308" y="176" width="10" height="9" rx="2" fill="url(#metal)"/>
+</g></g></svg>

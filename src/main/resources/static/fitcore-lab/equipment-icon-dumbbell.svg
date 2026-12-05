@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="Mancuernas">
+<title>Mancuernas</title><defs>
+ <radialGradient id="mint" cx="30%" cy="20%" r="90%">
+  <stop stop-color="#fbfdf8"/><stop offset=".58" stop-color="#eef9e8"/><stop offset="1" stop-color="#dcefd3"/>
+ </radialGradient>
+ <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#53665d"/><stop offset=".19" stop-color="#213c31"/><stop offset=".42" stop-color="#0e2820"/><stop offset=".7" stop-color="#2a4438"/><stop offset="1" stop-color="#071910"/>
+ </linearGradient>
+ <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#697f79"/><stop offset=".12" stop-color="#f1faf9"/>
+  <stop offset=".3" stop-color="#9aaea8"/><stop offset=".55" stop-color="#455952"/>
+  <stop offset=".78" stop-color="#d8e1de"/><stop offset="1" stop-color="#4c625a"/>
+ </linearGradient>
+ <linearGradient id="lime" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#e5ff94"/><stop offset=".37" stop-color="#bdf15a"/>
+  <stop offset=".75" stop-color="#83d420"/><stop offset="1" stop-color="#387e24"/>
+ </linearGradient>
+ <pattern id="knurl" width="7" height="7" patternUnits="userSpaceOnUse">
+  <path d="M-1 5L5-1M2 8L8 2" stroke="#30483f" stroke-opacity=".48" stroke-width=".75"/>
+  <path d="M0 0L7 7" stroke="#eff9ef" stroke-opacity=".32" stroke-width=".65"/>
+ </pattern>
+ <filter id="drop" x="-25%" y="-35%" width="150%" height="175%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+  <feOffset in="blur" dy="4" result="offset"/>
+  <feComponentTransfer in="offset" result="faded"><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+  <feMerge><feMergeNode in="faded"/><feMergeNode in="SourceGraphic"/></feMerge>
+ </filter>
+ <clipPath id="circle"><circle cx="180" cy="180" r="170"/></clipPath>
+</defs>
+<g clip-path="url(#circle)"><circle cx="180" cy="180" r="170" fill="url(#mint)"/><circle cx="180" cy="180" r="169" fill="none" stroke="#cbe5c2" stroke-width="2"/>
+
+<ellipse cx="181" cy="263" rx="108" ry="17" fill="#648d6b" opacity=".18"/>
+<g filter="url(#drop)" transform="rotate(-16 180 180)">
+<rect x="97" y="171" width="166" height="19" rx="8" fill="url(#metal)" stroke="#50685d" stroke-width="1.5"/>
+<rect x="138" y="172" width="84" height="18" fill="url(#knurl)"/>
+<g transform="translate(98 0)">
+ <path d="M-30 131L-11 110H12L30 132V227L13 247H-11L-30 227Z" fill="url(#plate)" stroke="#0e291f" stroke-width="2"/>
+ <path d="M-16 118L-25 135V224L-13 239" fill="none" stroke="#c8e7aa" opacity=".5" stroke-width="3"/>
+ <path d="M-21 143V213" stroke="url(#lime)" stroke-width="5" stroke-linecap="round"/>
+ <path d="M13 115L26 134V224L13 240" fill="none" stroke="#0a231b" stroke-width="3"/>
+ </g><g transform="translate(262 0)">
+ <path d="M-30 131L-11 110H12L30 132V227L13 247H-11L-30 227Z" fill="url(#plate)" stroke="#0e291f" stroke-width="2"/>
+ <path d="M-16 118L-25 135V224L-13 239" fill="none" stroke="#c8e7aa" opacity=".5" stroke-width="3"/>
+ <path d="M-21 143V213" stroke="url(#lime)" stroke-width="5" stroke-linecap="round"/>
+ <path d="M13 115L26 134V224L13 240" fill="none" stroke="#0a231b" stroke-width="3"/>
+ </g>
+<rect x="90" y="171" width="9" height="19" rx="3" fill="url(#metal)"/>
+<rect x="261" y="171" width="9" height="19" rx="3" fill="url(#metal)"/>
+</g></g></svg>

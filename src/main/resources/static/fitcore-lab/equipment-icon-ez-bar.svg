@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="Barra Z">
+<title>Barra Z</title><defs>
+ <radialGradient id="mint" cx="30%" cy="20%" r="90%">
+  <stop stop-color="#fbfdf8"/><stop offset=".58" stop-color="#eef9e8"/><stop offset="1" stop-color="#dcefd3"/>
+ </radialGradient>
+ <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#53665d"/><stop offset=".19" stop-color="#213c31"/><stop offset=".42" stop-color="#0e2820"/><stop offset=".7" stop-color="#2a4438"/><stop offset="1" stop-color="#071910"/>
+ </linearGradient>
+ <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#697f79"/><stop offset=".12" stop-color="#f1faf9"/>
+  <stop offset=".3" stop-color="#9aaea8"/><stop offset=".55" stop-color="#455952"/>
+  <stop offset=".78" stop-color="#d8e1de"/><stop offset="1" stop-color="#4c625a"/>
+ </linearGradient>
+ <linearGradient id="lime" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#e5ff94"/><stop offset=".37" stop-color="#bdf15a"/>
+  <stop offset=".75" stop-color="#83d420"/><stop offset="1" stop-color="#387e24"/>
+ </linearGradient>
+ <pattern id="knurl" width="7" height="7" patternUnits="userSpaceOnUse">
+  <path d="M-1 5L5-1M2 8L8 2" stroke="#30483f" stroke-opacity=".48" stroke-width=".75"/>
+  <path d="M0 0L7 7" stroke="#eff9ef" stroke-opacity=".32" stroke-width=".65"/>
+ </pattern>
+ <filter id="drop" x="-25%" y="-35%" width="150%" height="175%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+  <feOffset in="blur" dy="4" result="offset"/>
+  <feComponentTransfer in="offset" result="faded"><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+  <feMerge><feMergeNode in="faded"/><feMergeNode in="SourceGraphic"/></feMerge>
+ </filter>
+ <clipPath id="circle"><circle cx="180" cy="180" r="170"/></clipPath>
+</defs>
+<g clip-path="url(#circle)"><circle cx="180" cy="180" r="170" fill="url(#mint)"/><circle cx="180" cy="180" r="169" fill="none" stroke="#cbe5c2" stroke-width="2"/>
+
+<ellipse cx="180" cy="258" rx="123" ry="15" fill="#73986b" opacity=".17"/>
+<g filter="url(#drop)">
+<path d="M46 179H105Q118 179 124 169L140 151Q146 146 152 152L170 172Q176 178 184 172L204 150Q211 143 217 151L234 169Q240 179 253 179H314"
+ stroke="#203e35" stroke-width="23" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M46 178H105Q118 178 124 168L140 150Q146 145 152 151L170 171Q176 177 184 171L204 149Q211 142 217 150L234 168Q240 178 253 178H314"
+ stroke="url(#metal)" stroke-width="17" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M154 157L169 172M186 171L203 153" stroke="#e1eee6" opacity=".65" stroke-width="2" stroke-linecap="round"/>
+<g transform="translate(71 0)">
+ <rect x="-18" y="126" width="35" height="109" rx="13" fill="url(#plate)" stroke="#0c251a" stroke-width="2"/>
+ <rect x="-12" y="130" width="23" height="101" rx="11" fill="none" stroke="url(#lime)" stroke-width="4"/>
+ <path d="M-7 134V223" stroke="#9eafa3" stroke-opacity=".55" stroke-width="2.5"/>
+ <rect x="-21" y="158" width="9" height="45" rx="4" fill="url(#metal)"/>
+ </g><g transform="translate(289 0)">
+ <rect x="-18" y="126" width="35" height="109" rx="13" fill="url(#plate)" stroke="#0c251a" stroke-width="2"/>
+ <rect x="-12" y="130" width="23" height="101" rx="11" fill="none" stroke="url(#lime)" stroke-width="4"/>
+ <path d="M-7 134V223" stroke="#9eafa3" stroke-opacity=".55" stroke-width="2.5"/>
+ <rect x="-21" y="158" width="9" height="45" rx="4" fill="url(#metal)"/>
+ </g>
+<rect x="46" y="175" width="12" height="7" rx="3" fill="#c6d9ce"/>
+<rect x="302" y="175" width="12" height="7" rx="3" fill="#c6d9ce"/>
+</g></g></svg>
