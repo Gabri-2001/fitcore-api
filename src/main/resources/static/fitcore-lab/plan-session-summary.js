@@ -63,6 +63,15 @@
                     missingTargets=true;
             }
         }
+        // Planned cardio is continuous work, never lifting sets or estimated rep cadence.
+        const cardioBlocks=options.cardioBlocks||[];
+        let cardioLow=0,cardioHigh=0,cardioQuantified=0;
+        for(const block of cardioBlocks){
+            const min=block.durationMinSeconds,max=block.durationMaxSeconds;
+            if(!Number.isSafeInteger(min)||min<1||!Number.isSafeInteger(max)||max<min){missingTargets=true;continue;}
+            cardioLow+=min;cardioHigh+=max;cardioQuantified++;
+        }
+        low+=cardioLow;high+=cardioHigh;
         // Switching exercise: preparation and movement between stations.
         if(quantified>1) {
             low+=(quantified-1)*30;
@@ -70,20 +79,22 @@
         }
         const minMinutes=Math.max(1,Math.floor(low/60));
         const maxMinutes=Math.ceil(high/60);
-        const durationLabel=!quantified?'—':
+        const durationLabel=!(quantified+cardioQuantified)?'—':
             '≈ '+minMinutes+(maxMinutes>minMinutes?'–'+maxMinutes:'')+
             ' min'+(missingTargets?'*':'');
-        const assumptions=!quantified
+        const assumptions=!(quantified+cardioQuantified)
             ? 'Añade ejercicios con objetivos de repeticiones o segundos para estimar la duración.'
             : 'Estimación basada en 2–4 s por repetición y 30–60 s entre ejercicios. '+
               (configuredRestPeriods?'Los descansos configurados se respetan. ':'')+
               (assumedRestPeriods?
                   'Con el temporizador apagado se estiman pausas de 1–3 min '+
                   'según el patrón del ejercicio; no se activa ningún temporizador. ':'')+
-              'No incluye calentamiento ni esperas por material o máquinas.'+
+              (cardioQuantified?'Incluye cardio planificado; no estima transiciones adicionales de cardio. ':'')+
+              'No incluye calentamiento adicional ni esperas por material o máquinas.'+
               (missingTargets?' Faltan datos en algún ejercicio.':'');
         return {
-            exerciseCount:exercises.length,plannedSets,
+            exerciseCount:exercises.length,plannedSets,cardioCount:cardioBlocks.length,
+            cardioDurationLabel:cardioQuantified?(Math.floor(cardioLow/60)===Math.ceil(cardioHigh/60)?String(Math.floor(cardioLow/60)):Math.floor(cardioLow/60)+'–'+Math.ceil(cardioHigh/60))+' min':'—',
             hasTimedExercise,missingTargets,
             hasAssumedRest:assumedRestPeriods>0,
             assumedRestPeriods,configuredRestPeriods,

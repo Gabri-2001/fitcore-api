@@ -4653,3 +4653,23 @@ body.resting .toast-region { bottom: 190px; }
 .plan-exercise-identity .plan-target-hint { color:var(--green-2); font-weight:600; white-space:normal; }
 .session-planned-target { padding:8px 18px; font-size:11px; color:var(--green-2); background:#eef6eb; border-top:1px solid var(--line); }
 @media(max-width:480px){ .plan-targets-fields {grid-template-columns:1fr;} .plan-targets-body {padding:16px;} }
+
+/* Ordered cardiovascular rows: same drag handle, independent exercise metrics. */
+#view-plans .plan-cardio-editor {display:grid;grid-template-columns:34px minmax(0,1.5fr) auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px;border:1px solid #d5e5ca;border-radius:12px;background:#f3f8ee;min-width:0;}
+.plan-cardio-identity {display:flex;align-items:center;gap:9px;min-width:0;}
+.plan-cardio-identity>div,.plan-cardio-target {display:grid;gap:4px;min-width:0;}
+.plan-cardio-identity strong,.plan-cardio-target strong {font-size:12px;overflow-wrap:anywhere;}
+.plan-cardio-identity small,.plan-cardio-target small {font-size:11px;color:var(--muted);}
+.plan-cardio-icon {display:grid;place-items:center;flex:0 0 34px;height:34px;background:#e4efdc;border-radius:10px;color:#28634f;}
+.plan-cardio-icon svg,[data-add-plan-cardio] svg {width:20px;height:20px;}
+.plan-cardio-tag {font-size:10px;color:#28634f;font-weight:600;}
+.plan-cardio-actions {display:flex;gap:5px;align-items:center;}
+.plan-cardio-actions .button {padding:6px 9px;font-size:11px;}
+.plan-cardio-metrics {display:grid;gap:7px;padding:10px 0;font-size:12px;}
+.plan-cardio-metrics span {display:flex;justify-content:space-between;gap:8px;}
+.plan-cardio-metrics[hidden] {display:none;}
+#plan-cardio-dialog label {display:grid;gap:6px;min-width:0;font-size:12px;font-weight:600;}
+#plan-cardio-dialog select,#plan-cardio-dialog textarea,#plan-cardio-dialog input {width:100%;min-width:0;}
+#plan-cardio-error {color:#b42318;}
+#plan-cardio-error:empty {display:none;}
+@media(max-width:720px){#view-plans .plan-cardio-editor {grid-template-columns:28px minmax(0,1fr) auto;gap:8px;} .plan-cardio-tag {display:none;} .plan-cardio-target {grid-column:2;} .plan-cardio-actions {grid-column:3;grid-row:2;}}

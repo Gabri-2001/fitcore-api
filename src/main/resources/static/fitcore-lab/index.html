@@ -1155,6 +1155,25 @@
     </form>
 </dialog>
 
+<dialog id="plan-cardio-dialog" class="compact-dialog plan-targets-dialog" aria-labelledby="plan-cardio-title">
+    <form id="plan-cardio-form">
+        <div class="dialog-heading"><div><p class="eyebrow">PLANIFICACIÓN · CARDIO</p><h2 id="plan-cardio-title">Añadir cardio</h2></div>
+        <button type="button" class="icon-button" data-close-plan-cardio aria-label="Cerrar">×</button></div>
+        <div class="plan-targets-body">
+            <label>Modalidad<select id="plan-cardio-modality" required></select></label>
+            <div class="plan-targets-fields"><label>Fase<select id="plan-cardio-phase" required></select></label>
+            <label>Intensidad<select id="plan-cardio-intensity" required></select></label></div>
+            <div class="plan-targets-fields"><label>Duración mínima (HH:MM:SS)<input id="plan-cardio-min" required placeholder="00:10:00"></label>
+            <label>Duración máxima (opcional)<input id="plan-cardio-max" placeholder="00:15:00"></label></div>
+            <p>Deja el máximo vacío para fijar una duración. Intensidad moderada: permite conversar, pero no cantar cómodamente.</p>
+            <label>Distancia objetivo (m, opcional)<input id="plan-cardio-distance" type="number" min="0.01" max="9999999999.99" step="0.01"></label>
+            <label>Instrucciones (opcional)<textarea id="plan-cardio-instructions" rows="2" maxlength="1000"></textarea></label>
+            <p id="plan-cardio-error" role="alert"></p>
+        </div>
+        <div class="dialog-actions"><button type="button" class="button button-secondary" data-close-plan-cardio>Cancelar</button>
+        <button type="submit" class="button button-primary">Guardar cardio</button></div>
+    </form>
+</dialog>
 <dialog id="plan-targets-dialog" class="compact-dialog plan-targets-dialog" aria-labelledby="plan-targets-title">
     <form id="plan-targets-form">
         <div class="dialog-heading">
@@ -1234,6 +1253,7 @@
 <script src="./plan-duration-input.js" defer></script>
 <script src="./plan-session-summary.js" defer></script>
 <script src="./plan-targets.js" defer></script>
+<script src="./plan-cardio.js" defer></script>
 <script src="./day-classifier.js" defer></script>
 <script src="./rest-wheel.js" defer></script>
 <script src="./muscle-picker-icons.js" defer></script>
