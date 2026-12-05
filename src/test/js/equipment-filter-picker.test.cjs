@@ -10,12 +10,13 @@ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8');
 const html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
 const css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 
-test('the first six equipment codes have premium illustrations; others remain explicit placeholders',()=>{
+test('the first nine equipment codes have premium illustrations; others remain explicit placeholders',()=>{
  const expected=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED',
  'MACHINE_PLATE_LOADED','SMITH_MACHINE','BODYWEIGHT','TRAP_BAR','KETTLEBELL',
  'WEIGHT_PLATE','BENCH','BAND','MEDICINE_BALL','AB_WHEEL','WRIST_ROLLER','NONE'];
  assert.deepEqual([...icons.EQUIPMENT],expected);
- const illustrated=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED','MACHINE_PLATE_LOADED'];
+ const illustrated=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED','MACHINE_PLATE_LOADED',
+  'SMITH_MACHINE','BODYWEIGHT','TRAP_BAR'];
  assert.deepEqual(Object.keys(icons.IMAGES),illustrated);
  for(const code of expected){
   const svg=icons.icon(code);
@@ -39,7 +40,8 @@ test('each approved equipment illustration is a 360 square independent compresse
  for(const [code,slug] of [
   ['BARBELL','barbell'],['DUMBBELL','dumbbell'],['EZ_BAR','ez-bar'],
   ['CABLE','cable'],['MACHINE_SELECTORISED','machine-selectorised'],
-  ['MACHINE_PLATE_LOADED','machine-plate-loaded']
+  ['MACHINE_PLATE_LOADED','machine-plate-loaded'],
+  ['SMITH_MACHINE','smith-machine'],['BODYWEIGHT','bodyweight'],['TRAP_BAR','trap-bar']
  ]){
   const name='equipment-icon-'+slug+'.svg';
   assert.ok(icons.icon(code).includes('./'+name+'?v=2'));
