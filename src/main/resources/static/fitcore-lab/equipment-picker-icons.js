@@ -1,5 +1,5 @@
 /*
- * FitCore equipment picker artwork (phases 1–4).
+ * FitCore equipment picker artwork (phases 1–5).
  * Codes match the existing exercise variants; no filtering logic is duplicated.
  * Add exactly three approved independent assets per development phase.
  */
@@ -28,14 +28,16 @@
         TRAP_BAR:'./equipment-icon-trap-bar.svg?v=2',
         KETTLEBELL:'./equipment-icon-kettlebell.svg?v=2',
         WEIGHT_PLATE:'./equipment-icon-weight-plate.svg?v=2',
-        BENCH:'./equipment-icon-bench.svg?v=2'
+        BENCH:'./equipment-icon-bench.svg?v=2',
+        BAND:'./equipment-icon-band.svg?v=2',
+        MEDICINE_BALL:'./equipment-icon-medicine-ball.svg?v=2',
+        AB_WHEEL:'./equipment-icon-ab-wheel.svg?v=2'
     });
     // Reuse the EXACT same asset as the 'Todos los músculos' picker.
     // No duplicate image or copied Base64 is stored in this repository.
     const ALL_EQUIPMENT_ICON='./muscle-icon-all.svg?v=2';
     const ABBREVIATIONS=Object.freeze({
-        BAND:'BD',
-        MEDICINE_BALL:'BM',AB_WHEEL:'RA',WRIST_ROLLER:'RM',NONE:'SE'
+        WRIST_ROLLER:'RM',NONE:'SE'
     });
     function icon(code,options={}){
         const selected=String(code||'');
