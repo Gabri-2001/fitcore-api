@@ -33,7 +33,7 @@
         MEDICINE_BALL:'./equipment-icon-medicine-ball.svg?v=2',
         AB_WHEEL:'./equipment-icon-ab-wheel.svg?v=2',
         WRIST_ROLLER:'./equipment-icon-wrist-roller.svg?v=2',
-        NONE:'./equipment-icon-none.svg?v=2'
+        NONE:'./equipment-icon-none.svg?v=3'
     });
     // Reuse the EXACT same asset as the 'Todos los músculos' picker.
     // No duplicate image or copied Base64 is stored in this repository.

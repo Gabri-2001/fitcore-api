@@ -45,7 +45,8 @@ test('each approved equipment illustration is a 360 square independent compresse
   ['WRIST_ROLLER','wrist-roller'],['NONE','none']
  ]){
   const name='equipment-icon-'+slug+'.svg';
-  assert.ok(icons.icon(code).includes('./'+name+'?v=2'));
+  const revision=code==='NONE'?'3':'2';
+  assert.ok(icons.icon(code).includes('./'+name+'?v='+revision));
   const svg=fs.readFileSync(path.join(dir,name),'utf8');
   assert.match(svg,/width="360" height="360" viewBox="0 0 360 360"/);
   assert.match(svg,/FitCore shared mint palette/);
