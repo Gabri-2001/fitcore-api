@@ -73,4 +73,42 @@ class WorkoutDayTemplateTest {
         assertThrows(IllegalArgumentException.class, () -> t.addOption(1, 1, v, reps(), null, null));
         assertTrue(t.getExercises().isEmpty());
     }
+
+    private CardioPrescription walk(CardioPrescription.Phase phase, CardioPrescription.Intensity intensity) {
+        return new CardioPrescription(CardioPrescription.Modality.WALK, phase, intensity, 300, 600, null);
+    }
+
+    @Test void ordersCardioAndExerciseSlotsTogetherWithoutDuplicatingAlternatives() {
+        var t = template(WorkoutDayType.MIXED);
+        var primary = variant("machine", "REPETITIONS", Laterality.BILATERAL);
+        var alt = variant("dumbbell", "REPETITIONS", Laterality.BILATERAL);
+        t.addCardioBlock(1, walk(CardioPrescription.Phase.WARM_UP, CardioPrescription.Intensity.EASY), null);
+        t.addOption(2, 1, primary, reps(), null, null);
+        t.addCardioBlock(3, walk(CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.MODERATE), "Talk test");
+        t.addOption(2, 2, alt, reps(), null, null);
+        t.addCardioBlock(4, walk(CardioPrescription.Phase.COOL_DOWN, CardioPrescription.Intensity.EASY), null);
+        assertEquals(java.util.List.of(1,2,3,4), t.getOrderedSteps().stream().map(WorkoutDayTemplate.OrderedStep::order).toList());
+        assertTrue(t.getOrderedSteps().getFirst().isCardio());
+        assertEquals(2, t.getOrderedSteps().get(1).options().size());
+        assertEquals(1, t.getPrimaryExercises().size());
+        assertNull(t.getCardioBlocks().getFirst().getPrescription().getTargetDistanceMeters());
+        assertThrows(IllegalArgumentException.class, () -> t.addOption(3, 1, primary, reps(), null, null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCardioBlock(2, walk(CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.EASY), null));
+        assertThrows(IllegalArgumentException.class, () -> t.addCardioBlock(6, walk(CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.EASY), null));
+    }
+
+    @Test void rejectsInvalidCardioAndRestContent() {
+        assertThrows(IllegalArgumentException.class, () -> new CardioPrescription(CardioPrescription.Modality.WALK,
+                CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.MODERATE, 601, 600, null));
+        assertThrows(IllegalArgumentException.class, () -> new CardioPrescription(CardioPrescription.Modality.BIKE,
+                CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.MODERATE, 600, 900, java.math.BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new CardioPrescription(CardioPrescription.Modality.BIKE,
+                CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.MODERATE, 600, 900, new java.math.BigDecimal("0.001")));
+        assertThrows(IllegalArgumentException.class, () -> template(WorkoutDayType.REST).addCardioBlock(
+                1, walk(CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.EASY), null));
+        assertThrows(IllegalArgumentException.class, () -> template(WorkoutDayType.CARDIO).addCardioBlock(
+                1, walk(CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.VIGOROUS), null));
+        assertEquals("BIKE", CardioPrescription.Modality.STATIONARY_BIKE.getActivityType());
+        assertEquals("TREADMILL", CardioPrescription.Modality.TREADMILL_WALK.getActivityType());
+    }
 }

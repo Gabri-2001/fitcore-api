@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** A versioned definition, not an assigned workout. No publication or import in V37. */
+/** A versioned definition, not an assigned workout. No publication or import yet. */
 @Entity
 @Table(name = "workout_day_templates", uniqueConstraints =
         @UniqueConstraint(columnNames = {"code", "template_version"}))
@@ -35,6 +35,16 @@ public class WorkoutDayTemplate extends BaseEntity {
     @OrderBy("exerciseOrder ASC, optionOrder ASC")
     private List<WorkoutTemplateExercise> exercises = new ArrayList<>();
 
+    @OneToMany(mappedBy = "template", cascade = CascadeType.PERSIST)
+    @OrderBy("blockOrder ASC")
+    private List<WorkoutTemplateCardioBlock> cardioBlocks = new ArrayList<>();
+
+    /** One ordered step: either one exercise slot with alternatives, or one cardio block. */
+    public record OrderedStep(int order, List<WorkoutTemplateExercise> options,
+                              WorkoutTemplateCardioBlock cardioBlock) {
+        public boolean isCardio() { return cardioBlock != null; }
+    }
+
     protected WorkoutDayTemplate() {}
 
     public WorkoutDayTemplate(String code, int version, String name, WorkoutDayType dayType,
@@ -60,13 +70,46 @@ public class WorkoutDayTemplate extends BaseEntity {
         var slot = exercises.stream().filter(e -> e.getExerciseOrder() == exerciseOrder).toList();
         if (slot.stream().anyMatch(e -> e.getVariant().getCode().equals(variant.getCode())))
             throw new IllegalArgumentException("Duplicate variant in exercise slot");
-        int maxSlot = exercises.stream().mapToInt(WorkoutTemplateExercise::getExerciseOrder).max().orElse(0);
-        if (slot.isEmpty() && exerciseOrder != maxSlot + 1)
-            throw new IllegalArgumentException("Exercise slots must be contiguous");
+        if (cardioBlocks.stream().anyMatch(b -> b.getBlockOrder() == exerciseOrder))
+            throw new IllegalArgumentException("Exercise slot conflicts with a cardio block");
+        if (slot.isEmpty() && exerciseOrder != lastStepOrder() + 1)
+            throw new IllegalArgumentException("Template steps must be contiguous");
         if (optionOrder != slot.size() + 1)
             throw new IllegalArgumentException("Primary option must precede alternatives");
         exercises.add(new WorkoutTemplateExercise(this, exerciseOrder, optionOrder, variant,
                 prescription, rationale, requirementNotes));
+    }
+
+    public void addCardioBlock(int order, CardioPrescription prescription, String instructions) {
+        if (getId() != null) throw new IllegalStateException("Create a new template version to change a stored definition");
+        if (dayType == WorkoutDayType.REST)
+            throw new IllegalArgumentException("Rest templates must remain empty");
+        if (order < 1 || order != lastStepOrder() + 1)
+            throw new IllegalArgumentException("Template steps must be contiguous");
+        cardioBlocks.add(new WorkoutTemplateCardioBlock(this, order, prescription, instructions));
+    }
+
+    private int lastStepOrder() {
+        return Math.max(exercises.stream().mapToInt(WorkoutTemplateExercise::getExerciseOrder).max().orElse(0),
+                cardioBlocks.stream().mapToInt(WorkoutTemplateCardioBlock::getBlockOrder).max().orElse(0));
+    }
+
+    public List<WorkoutTemplateCardioBlock> getCardioBlocks() {
+        return cardioBlocks.stream().sorted(java.util.Comparator
+                .comparingInt(WorkoutTemplateCardioBlock::getBlockOrder)).toList();
+    }
+
+    public List<OrderedStep> getOrderedSteps() {
+        var steps = new ArrayList<OrderedStep>();
+        for (var primary : getPrimaryExercises()) {
+            int order = primary.getExerciseOrder();
+            steps.add(new OrderedStep(order,
+                    getExercises().stream().filter(e -> e.getExerciseOrder() == order).toList(), null));
+        }
+        for (var block : getCardioBlocks()) {
+            steps.add(new OrderedStep(block.getBlockOrder(), List.of(), block));
+        }
+        return steps.stream().sorted(java.util.Comparator.comparingInt(OrderedStep::order)).toList();
     }
 
     static String requireText(String value, int limit) {

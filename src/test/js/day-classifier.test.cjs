@@ -683,7 +683,8 @@ test('mobility has its own structure and does not inflate strength series',()=>{
  assert.equal(pure.knownSets,0);
  assert.equal(pure.mobilitySets,4);
  assert.deepEqual(pure.directSets,{});
- const force=toRows([{code:'benchPressBarbellFlatMediumGrip',sets:4},{code:'overheadPressBarbellStanding',sets:4}]);
+ const force=toRows([{code:'benchPressBarbellFlatMediumGrip',sets:4},{code:'overheadPressDumbbellSeated',sets:4}]);
+ assert.equal(classifier.classify(force).coverage,1);
  const mixed=classifier.classify([...force,...mobility]);
  assert.equal(mixed.structure,classifier.classify(force).structure);
  assert.deepEqual(mixed.directSets,classifier.classify(force).directSets);
