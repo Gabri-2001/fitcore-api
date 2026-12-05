@@ -788,7 +788,6 @@ function renderPlanDays() {
                         <button type="button" class="button button-secondary" data-configure-plan-day>
                             ⚙ Configurar día
                         </button>
-                        <button type="button" class="button button-secondary" data-add-plan-cardio ${day.dayType==='REST'&&day.dayTypeManual!==false?'disabled':''}><span class="plan-cardio-button-icon">${planDayIcon('CARDIO')}</span><span>Añadir cardio</span></button>
                         <button type="button" class="button button-primary" data-add-plan-exercise>
                             ＋ Añadir ejercicio
                         </button>
@@ -799,10 +798,15 @@ function renderPlanDays() {
                         <span>Ejercicio</span><span>Series</span>
                         <span>Reps / Objetivo</span><span>Descanso</span><span>Acciones</span>
                     </div>
-                    <div class="day-exercises">${day.exercises.length||day.cardioBlocks?.length
-                        ? FitCorePlanCardio.ordered(day).map((step,index)=>step.kind==='exercise'?exerciseEditor(step.value,step.index,index):cardioEditor(step.value,step.index,index)).join('')
-                        : '<div class="plan-day-no-exercises"><strong>Aún no hay ejercicios en este día</strong><span>Añade un ejercicio y ajusta después su configuración técnica si lo necesitas.</span></div>'}</div>
+                    <div class="day-exercises" data-plan-section="exercise">${day.exercises.length
+                        ? day.exercises.map((exercise,index)=>exerciseEditor(exercise,index,index)).join('')
+                        : '<div class="plan-day-no-exercises"><strong>Aún no hay ejercicios en este día</strong><span>Añade ejercicios si quieres planificar fuerza o movilidad.</span></div>'}</div>
                 </div>
+                <section class="plan-cardio-section" aria-label="Actividades cardiovasculares">
+                    <header class="plan-cardio-section-heading"><div class="plan-cardio-section-title"><span class="plan-cardio-icon">${planDayIcon('CARDIO')}</span><div><h4>Cardio y resistencia</h4><small>${day.cardioBlocks?.length||0} actividades · Cardio complementario</small></div></div>
+                        <button type="button" class="button button-secondary" data-add-plan-cardio ${day.dayType==='REST'&&day.dayTypeManual!==false?'disabled':''}>＋ Añadir cardio</button></header>
+                    ${day.cardioBlocks?.length?`<div class="plan-cardio-table"><div class="plan-cardio-columns" aria-hidden="true"><span>Actividad</span><span>Duración</span><span>Distancia</span><span>Intensidad</span><span>Acciones</span></div><div class="plan-cardio-rows" data-plan-section="cardio">${day.cardioBlocks.map((block,index)=>cardioEditor(block,index,index)).join('')}</div></div>`:'<div class="plan-cardio-empty">Sin cardio planificado. Añade una actividad si lo necesitas.</div>'}
+                </section>
             </article>
 
             <aside class="plan-session-summary" aria-labelledby="plan-session-summary-title">
@@ -1122,7 +1126,7 @@ function finishPlanDrag(event) {
             const day =
                 state.planDays[drag.dayIndex];
 
-            FitCorePlanCardio.reorder(day,order);
+            FitCorePlanCardio.reorderSection(day,drag.list.dataset.planSection,order);
         }
 
         toast(
@@ -1156,7 +1160,7 @@ function suppressClickAfterPlanDrag(event) {
     ) return;
 
     if (!event.target.closest(
-        '.plan-day-tab-shell, .exercise-editor'
+        '.plan-day-tab-shell, .plan-activity-row'
     )) return;
 
     event.preventDefault();
@@ -1364,12 +1368,11 @@ function cardioEditor(block,index,stepIndex){
     return '<div class="plan-cardio-editor plan-activity-row" data-cardio-index="'+index+'" data-plan-step="'+stepIndex+'">'+
         '<div class="plan-order-controls" aria-label="Reordenar actividad"><span class="plan-exercise-grip" aria-hidden="true" title="Arrastrar para ordenar actividades">⠿</span>'+
         '<button type="button" data-cardio-move="-1" aria-label="Subir cardio">↑</button><button type="button" data-cardio-move="1" aria-label="Bajar cardio">↓</button></div>'+
-        '<div class="plan-cardio-identity"><span class="plan-cardio-icon">'+planDayIcon('CARDIO')+'</span><div><strong>'+escapeHtml(title)+'</strong><small>'+escapeHtml(phase+' · '+intensity)+'</small></div></div>'+
-        '<div class="plan-cardio-na" aria-label="Sin series">—</div>'+
+        '<div class="plan-cardio-identity"><span class="plan-cardio-icon">'+planDayIcon('CARDIO')+'</span><div><strong>'+escapeHtml(title)+'</strong><small>'+escapeHtml(phase)+'</small><small>Orden de sesión: '+block.blockOrder+'</small></div></div>'+
         '<div class="plan-cardio-target"><strong>'+escapeHtml(min)+'</strong>'+
-        (min!==max?'<small class="plan-cardio-upper">– '+escapeHtml(max)+'</small>':'')+
-        (block.targetDistanceMeters!=null?'<small>'+escapeHtml(String(block.targetDistanceMeters))+' m</small>':'')+'</div>'+
-        '<div class="plan-cardio-na" aria-label="Sin descanso entre series">—</div>'+
+        (min!==max?'<small class="plan-cardio-upper">– '+escapeHtml(max)+'</small>':'')+'</div>'+
+        '<div class="plan-cardio-distance-cell">'+escapeHtml(FitCorePlanCardio.distanceLabel(block.targetDistanceMeters))+'</div>'+
+        '<div class="plan-cardio-intensity"><span>'+escapeHtml(intensity)+'</span></div>'+
         '<div class="plan-row-menu"><button class="plan-row-actions" type="button" data-plan-row-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="'+menuId+'" aria-label="Acciones de '+escapeHtml(title)+'">•••</button>'+
         '<div class="plan-row-action-menu" id="'+menuId+'" role="menu" hidden>'+
         '<button type="button" role="menuitem" data-edit-plan-cardio><span aria-hidden="true">⚙</span><span><strong>Editar cardio</strong><small>Modificar duración e intensidad</small></span></button>'+
@@ -1380,6 +1383,7 @@ function updatePlanCardioDurationMode(){
     const maximum=$('plan-cardio-max');
     $('plan-cardio-min-label').textContent=ranged?'Duración mínima':'Duración';
     $('plan-cardio-max-field').hidden=!ranged;
+    $('plan-cardio-duration-fields').classList.toggle('is-fixed',!ranged);
     maximum.disabled=!ranged;
     maximum.required=ranged;
     maximum.setCustomValidity('');
@@ -1395,6 +1399,35 @@ function openCardioDurationWheel(field){
         exerciseName:FitCorePlanCardio.MODALITIES[$('plan-cardio-modality').value]||'Cardio',
         durationTitle:field==='max'?'Duración máxima':$('plan-cardio-min-label').textContent,
         minimum:field==='max'&&FitCoreDurationInput.isValidGoal(minimum)?minimum:1});
+}
+function updateCardioDistanceEnabled(){
+    const enabled=$('plan-cardio-distance-enabled').checked;
+    $('plan-cardio-distance-controls').classList.toggle('is-off',!enabled);
+    $('plan-cardio-distance').disabled=!enabled;
+    $('plan-cardio-distance-unit').disabled=!enabled;
+    $('plan-cardio-distance').required=enabled;
+    $('plan-cardio-distance-controls').querySelectorAll('button').forEach(button=>button.disabled=!enabled);
+    if(enabled&&$('plan-cardio-distance').value==='')$('plan-cardio-distance').value=$('plan-cardio-distance-unit').value==='km'?'1':'1000';
+}
+function updateCardioDistanceUnit(previous){
+    const input=$('plan-cardio-distance'),unit=$('plan-cardio-distance-unit').value;
+    if(previous&&previous!==unit&&input.value!==''){
+        const meters=FitCorePlanCardio.distanceToMeters(input.value,previous);
+        input.value=meters===null?'':String(FitCorePlanCardio.distanceFromMeters(meters,unit));
+    }
+    input.min=unit==='km'?'0.00001':'0.01';
+    input.max=unit==='km'?'9999999.99999':'9999999999.99';
+    input.dataset.unit=unit;
+    document.querySelectorAll('[data-cardio-distance-preset]').forEach(button=>{
+        const meters=Number(button.dataset.cardioDistancePreset);
+        button.textContent=unit==='km'?String(meters/1000).replace('.',',')+' km':meters.toLocaleString('es-ES')+' m';
+    });
+}
+function stepCardioDistance(delta){
+    const input=$('plan-cardio-distance'),unit=$('plan-cardio-distance-unit').value;
+    if(input.disabled)return;
+    const current=FitCorePlanCardio.distanceToMeters(input.value,unit)??0,step=unit==='km'?100:50;
+    input.value=String(FitCorePlanCardio.distanceFromMeters(Math.min(9999999999.99,Math.max(0.01,current+delta*step)),unit));
 }
 let planCardioDraft=null;
 function openPlanCardioDialog(dayIndex,index=null){
@@ -1419,7 +1452,17 @@ function openPlanCardioDialog(dayIndex,index=null){
     $('plan-cardio-duration-mode').value=block&&block.durationMinSeconds===block.durationMaxSeconds?'fixed':'range';
     $('plan-cardio-min').setCustomValidity('');
     updatePlanCardioDurationMode();
-    $('plan-cardio-distance').value=block?.targetDistanceMeters??'';
+    const meters=block?.targetDistanceMeters??null;
+    const unit=meters!==null&&meters<1000?'m':'km';
+    $('plan-cardio-distance-enabled').checked=meters!==null;
+    $('plan-cardio-distance-unit').value=unit;
+    $('plan-cardio-distance').value=meters===null?'':String(FitCorePlanCardio.distanceFromMeters(meters,unit));
+    updateCardioDistanceUnit();
+    updateCardioDistanceEnabled();
+    const positions=FitCorePlanCardio.ordered(day).filter(step=>step.value!==block).length+1;
+    const position=$('plan-cardio-position');
+    position.replaceChildren(...Array.from({length:positions},(_,i)=>new Option(i===0?'1 · Al inicio':i===positions-1?(i+1)+' · Al final':String(i+1),String(i+1))));
+    position.value=String(block?.blockOrder??positions);
     $('plan-cardio-instructions').value=block?.instructions??'';
     $('plan-cardio-error').textContent='';
     $('plan-cardio-dialog').showModal();
@@ -1430,17 +1473,20 @@ function savePlanCardio(event){
     if(!draft||state.planDays[draft.dayIndex]!==draft.day)return;
     const min=FitCoreDurationInput.parse($('plan-cardio-min').value);
     const max=$('plan-cardio-duration-mode').value==='range'?FitCoreDurationInput.parse($('plan-cardio-max').value):min;
-    const dist=$('plan-cardio-distance').value.trim();
+    const distanceEnabled=$('plan-cardio-distance-enabled').checked;
+    const dist=distanceEnabled?FitCorePlanCardio.distanceToMeters($('plan-cardio-distance').value,$('plan-cardio-distance-unit').value):null;
     const block={modality:$('plan-cardio-modality').value,phase:$('plan-cardio-phase').value,
         intensity:$('plan-cardio-intensity').value,durationMinSeconds:min,durationMaxSeconds:max,
-        targetDistanceMeters:dist===''?null:Number(dist),instructions:$('plan-cardio-instructions').value.trim()||null};
-    if(!FitCoreDurationInput.isValidGoal(min)||!FitCoreDurationInput.isValidGoal(max)||!FitCorePlanCardio.valid(block)){
+        targetDistanceMeters:dist,instructions:$('plan-cardio-instructions').value.trim()||null};
+    if((distanceEnabled&&dist===null)||!FitCoreDurationInput.isValidGoal(min)||!FitCoreDurationInput.isValidGoal(max)||!FitCorePlanCardio.valid(block)){
         $('plan-cardio-error').textContent='Introduce una duración válida (HH:MM:SS), un máximo igual o mayor y una distancia positiva si la defines.';
         return;
     }
-    if(draft.index===null)FitCorePlanCardio.append(draft.day,'cardio',block);
-    else if(draft.day.cardioBlocks[draft.index]===draft.block)Object.assign(draft.block,block);
+    let saved=block;
+    if(draft.index===null)FitCorePlanCardio.append(draft.day,'cardio',saved);
+    else if(draft.day.cardioBlocks[draft.index]===draft.block){saved=draft.block;Object.assign(saved,block);}
     else return;
+    FitCorePlanCardio.placeCardio(draft.day,saved,Number($('plan-cardio-position').value));
     $('plan-cardio-dialog').close();
     renderPlanMode();
     toast('Cardio actualizado en el borrador. Guarda el plan para conservarlo.');
@@ -5555,7 +5601,7 @@ function bindEvents() {
             closePlanRowMenus();
             const index=Number(cardioRow.dataset.cardioIndex);
             const move=event.target.closest('[data-cardio-move]');
-            if(move){if(FitCorePlanCardio.move(day,'cardio',index,Number(move.dataset.cardioMove)))renderPlanDays();}
+            if(move){if(FitCorePlanCardio.moveSection(day,'cardio',index,Number(move.dataset.cardioMove)))renderPlanDays();}
             else if(event.target.closest('[data-edit-plan-cardio]'))openPlanCardioDialog(dayIndex,index);
             else if(event.target.closest('[data-delete-plan-cardio]'))void removePlanCardio(day,index);
             return;
@@ -5595,7 +5641,7 @@ function bindEvents() {
             syncPlanEditor();
             const row = event.target.closest('.exercise-editor');
             const from = Number(row.dataset.exercise);
-            if(FitCorePlanCardio.move(day,'exercise',from,Number(event.target.closest('[data-move]').dataset.move)))renderPlanDays();
+            if(FitCorePlanCardio.moveSection(day,'exercise',from,Number(event.target.closest('[data-move]').dataset.move)))renderPlanDays();
         } else if (event.target.closest('[data-step-field]')) {
             const button = event.target.closest('[data-step-field]');
             const row = button.closest('.exercise-editor');
@@ -5823,6 +5869,12 @@ function bindEvents() {
     $('plan-targets-form').addEventListener('submit',savePlanTargets);
     $('plan-cardio-form').addEventListener('submit',savePlanCardio);
     $('plan-cardio-duration-mode').addEventListener('change',updatePlanCardioDurationMode);
+    $('plan-cardio-distance-enabled').addEventListener('change',updateCardioDistanceEnabled);
+    $('plan-cardio-distance-unit').addEventListener('change',()=>updateCardioDistanceUnit($('plan-cardio-distance').dataset.unit));
+    document.querySelectorAll('[data-cardio-distance-step]').forEach(button=>button.addEventListener('click',()=>stepCardioDistance(Number(button.dataset.cardioDistanceStep))));
+    document.querySelectorAll('[data-cardio-distance-preset]').forEach(button=>button.addEventListener('click',()=>{
+        $('plan-cardio-distance').value=String(FitCorePlanCardio.distanceFromMeters(Number(button.dataset.cardioDistancePreset),$('plan-cardio-distance-unit').value));
+    }));
     document.querySelectorAll('[data-cardio-duration-wheel]').forEach(button=>button.addEventListener('click',()=>openCardioDurationWheel(button.dataset.cardioDurationWheel)));
     $('plan-cardio-dialog').addEventListener('close',()=>{planCardioDraft=null;});
     document.querySelectorAll('[data-close-plan-cardio]').forEach(button=>button.addEventListener('click',()=>$('plan-cardio-dialog').close()));

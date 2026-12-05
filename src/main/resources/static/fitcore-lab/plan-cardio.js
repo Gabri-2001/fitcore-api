@@ -72,11 +72,8 @@
         if(blocks.some(b=>!valid(b)))return {...base,provisional:true,confidence:'low',reasons:[...base.reasons,'Revisa los objetivos de cardio']};
         if(!(day.exercises||[]).length)
             return {...base,structure:'CARDIO',focus:[],coverage:1,confidence:'high',provisional:false,reasons:[]};
-        // Warm-up/cool-down alone do not turn a strength day into MIXED.
-        if(!blocks.some(b=>b.phase==='MAIN'))return base;
-        const complete=base.missingSets===0&&(base.knownSets>0||base.mobilitySets>0);
-        return {...base,structure:'MIXED',focus:[],confidence:complete?(base.missingEvidence?'medium':'high'):'low',
-            provisional:!complete,reasons:complete?[]:base.reasons};
+        // Supplementary cardio does not determine the exercise day type.
+        return base;
     }
     // Reuse the rest wheel interaction with practical cardio increments.
     // Preserve exact saved values and allow manual entry up to 99:59:59.
@@ -91,7 +88,43 @@
         if(positive(saved)&&saved>=lower&&saved<=359999)values.add(saved);
         return [...values].sort((a,b)=>a-b);
     }
-    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions});
+    function reorderSection(day,kind,indices){
+        const steps=ordered(day),slots=steps.map((s,i)=>s.kind===kind?i:-1).filter(i=>i>=0);
+        if(!['exercise','cardio'].includes(kind)||indices.length!==slots.length||new Set(indices).size!==slots.length||
+            indices.some(i=>!Number.isInteger(i)||i<0||i>=slots.length))return false;
+        const order=steps.map((_,i)=>i);
+        slots.forEach((slot,i)=>order[slot]=slots[indices[i]]);
+        return reorder(day,order);
+    }
+    function moveSection(day,kind,index,delta){
+        const steps=ordered(day).filter(s=>s.kind===kind);
+        const from=steps.findIndex(s=>s.index===index),to=from+delta;
+        if(from<0||to<0||to>=steps.length)return false;
+        const order=steps.map((_,i)=>i);
+        const [item]=order.splice(from,1);order.splice(to,0,item);
+        return reorderSection(day,kind,order);
+    }
+    function placeCardio(day,block,position){
+        const steps=ordered(day),index=steps.findIndex(s=>s.kind==='cardio'&&s.value===block);
+        if(index<0||!Number.isInteger(position)||position<1||position>steps.length)return false;
+        const [item]=steps.splice(index,1);steps.splice(position-1,0,item);apply(day,steps);return true;
+    }
+    function distanceToMeters(value,unit){
+        if(!['km','m'].includes(unit)||String(value).trim()==='')return null;
+        const meters=Number(value)*(unit==='km'?1000:1);
+        if(!Number.isFinite(meters)||meters<0.01||meters>9999999999.99)return null;
+        const rounded=Math.round(meters*100)/100;
+        return Math.abs(meters-rounded)<0.000002?rounded:null;
+    }
+    function distanceFromMeters(meters,unit){
+        return unit==='km'?Number((meters/1000).toFixed(5)):Number(meters.toFixed(2));
+    }
+    function distanceLabel(meters){
+        if(meters==null)return 'Sin objetivo';
+        const unit=meters>=1000?'km':'m';
+        return distanceFromMeters(meters,unit).toLocaleString('es-ES',{maximumFractionDigits:unit==='km'?5:2})+' '+unit;
+    }
+    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions,reorderSection,moveSection,placeCardio,distanceToMeters,distanceFromMeters,distanceLabel});
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     root.FitCorePlanCardio=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -56,8 +56,9 @@ test('editor reuses existing actions and real muscle activation system',()=>{
 test('no static anatomy or invented values appear in plan summary markup',()=>{
  const block=app.slice(app.indexOf('function renderPlanDays() {'),
    app.indexOf('FITCORE - DRAG AND DROP DE PLANES'));
- assert.match(block,/FitCorePlanCardio\.ordered\(day\)\.map/);
- assert.match(block,/exerciseEditor\(step\.value,step\.index,index\)/);
+ assert.match(block,/data-plan-section="exercise"/);
+ assert.match(block,/data-plan-section="cardio"/);
+ assert.match(block,/exerciseEditor\(exercise,index,index\)/);
  assert.match(block,/renderPlanMusclePreview\(\)/);
  assert.doesNotMatch(block,/placeholder.*svg.*image/i);
 });

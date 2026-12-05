@@ -48,7 +48,7 @@ test('day drag-and-drop orders card shells and retains keyboard-accessible menu 
  assert.match(app,/class="plan-day-tab-shell"/);
  assert.match(app,/class="plan-day-actions-trigger"/);
  assert.match(app,/isDay \? '\.plan-day-tab-shell' : '\.plan-activity-row'/);
- assert.match(app,/FitCorePlanCardio\.reorder\(day,order\)/);
+ assert.match(app,/FitCorePlanCardio\.reorderSection\(day,drag\.list\.dataset\.planSection,order\)/);
  assert.match(app,/\? 'planDayIndex'/);
  assert.match(app,/aria-haspopup="menu"/);
  assert.match(app,/role="menu"/);

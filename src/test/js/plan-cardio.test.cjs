@@ -35,15 +35,15 @@ test('validates duration, distance and enum values',()=>{
     assert.equal(cardio.valid({...block(),...patch}),false);
  assert.equal(cardio.valid({...block(),targetDistanceMeters:1200.25}),true);
 });
-test('pure cardio and mixed classify without inflating strength; warm-up alone preserves structure',()=>{
+test('pure cardio classifies CARDIO and complementary cardio preserves exercise classification',()=>{
  const empty=classifier.classify([]);
  const pure=cardio.classification(empty,{exercises:[],cardioBlocks:[block()]});
  assert.equal(pure.structure,'CARDIO');assert.equal(pure.provisional,false);assert.equal(pure.knownSets,0);
  const base=classifier.classify([{sets:4,group:'CHEST',pattern:'HORIZONTAL_PUSH',code:'press',activations:[]},{sets:3,group:'TRICEPS',pattern:'ELBOW_EXTENSION',code:'tri',activations:[]}]);
  const day={exercises:[exercise()],cardioBlocks:[block()]};
  const mixed=cardio.classification(base,day);
- assert.equal(mixed.structure,'MIXED');assert.deepEqual(mixed.directSets,base.directSets);
- assert.equal(mixed.provisional,false);
+ assert.deepEqual(mixed,base);
+ assert.deepEqual(cardio.classification(base,{...day,cardioBlocks:[{...block(),modality:'RUN',durationMinSeconds:3600,durationMaxSeconds:3600}]}),base);
  assert.equal(cardio.classification(base,{...day,cardioBlocks:[block('WARM_UP')]}).structure,base.structure);
 });
 test('cardio only and mixed duration totals exclude cardio from exercise sets',()=>{
@@ -59,7 +59,7 @@ test('editor lifecycle, shared drag, explicit empty arrays and session guard are
  const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
  assert.ok(html.indexOf('plan-cardio.js')<html.indexOf('src="./app.js"'));
  assert.match(html,/id="plan-cardio-dialog"/);
- for(const method of ['ordered','serialize','append','remove','move','reorder','copyBlocks','classification'])assert.ok(app.includes('FitCorePlanCardio.'+method+'('));
+ for(const method of ['ordered','serialize','append','remove','moveSection','reorderSection','copyBlocks','classification','placeCardio'])assert.ok(app.includes('FitCorePlanCardio.'+method+'('));
  assert.match(app,/data-plan-step/);assert.match(app,/linkedDay\.cardioBlocks\?\.length/);
  assert.deepEqual(cardio.serialize({exercises:[]},e=>e),{exercises:[],cardioBlocks:[]});
 });
@@ -73,16 +73,45 @@ test('cardio wheel preserves exact values and never offers zero or a maximum bel
  assert.equal(max[0],617);assert.ok(max.every(v=>v>=617));assert.ok(max.includes(660));
  assert.deepEqual(cardio.durationOptions(359999,359999),[359999]);
 });
-test('cardio row reserves order gutter and matches exercise table, modal shares duration wheel',()=>{
+test('cardio has independent columns and compact modal shares duration wheel',()=>{
  const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8'),css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
  const row=app.slice(app.indexOf('function cardioEditor('),app.indexOf('function updatePlanCardioDurationMode'));
- assert.match(row,/plan-order-controls/);assert.match(row,/plan-cardio-na/);
+ assert.match(row,/plan-order-controls/);assert.match(row,/plan-cardio-distance-cell/);assert.match(row,/plan-cardio-intensity/);assert.doesNotMatch(row,/plan-cardio-na/);
  assert.doesNotMatch(row,/plan-cardio-tag/);assert.match(row,/data-plan-row-menu-toggle/);
- assert.match(css,/#view-plans \.plan-cardio-editor\s*\{[^}]*position:relative;[^}]*grid-template-columns:minmax\(220px,1fr\) 94px 104px 112px 46px;[^}]*padding:10px 11px 10px 51px/);
+ assert.match(css,/\.plan-cardio-columns,#view-plans \.plan-cardio-editor\s*\{[^}]*grid-template-columns:minmax\(180px,1fr\) 108px 96px 100px 46px/);
+ assert.match(css,/#plan-cardio-dialog\[open\]\s*\{[^}]*height:550px;[^}]*overflow:hidden/);
+ assert.match(html,/id="plan-cardio-distance-enabled"/);
+ assert.match(app,/data-plan-section="cardio"/);
  assert.match(html,/id="plan-cardio-duration-mode"/);
  assert.match(html,/data-cardio-duration-wheel="min"/);assert.match(html,/data-cardio-duration-wheel="max"/);
  assert.match(app,/mode:'plan-cardio',seconds,input/);
  assert.match(app,/FitCorePlanCardio\.durationOptions\(seconds,minimum\)/);
  assert.match(app,/context\?\.mode==='plan-cardio'/);
  assert.match(app,/plan-cardio-duration-mode'\)\.value==='range'/);
+});
+
+test('separate section ordering preserves cross-kind execution positions',()=>{
+ const day={exercises:[exercise('a'),exercise('b'),exercise('c')],cardioBlocks:[block('WARM_UP',1),block('MAIN',3)]};
+ const order=()=>cardio.ordered(day).map(s=>s.kind==='exercise'?s.value.exerciseVariantCode:s.value.phase);
+ assert.equal(cardio.reorderSection(day,'exercise',[2,0,1]),true);
+ assert.deepEqual(order(),['WARM_UP','c','MAIN','a','b']);
+ assert.equal(cardio.moveSection(day,'cardio',0,1),true);
+ assert.deepEqual(order(),['MAIN','c','WARM_UP','a','b']);
+ assert.equal(cardio.placeCardio(day,day.cardioBlocks[0],5),true);
+ assert.deepEqual(order(),['c','WARM_UP','a','b','MAIN']);
+ assert.equal(cardio.reorderSection(day,'exercise',[0,0,1]),false);
+ assert.deepEqual(cardio.serialize(day,e=>({...e})).cardioBlocks.map(b=>b.blockOrder),[2,5]);
+});
+test('distance units round-trip without silent rounding or default 0.01 m',()=>{
+ assert.equal(cardio.distanceToMeters('5','km'),5000);
+ assert.equal(cardio.distanceToMeters('0.00001','km'),0.01);
+ assert.equal(cardio.distanceToMeters('0.000001','km'),null);
+ assert.equal(cardio.distanceToMeters('','m'),null);
+ assert.equal(cardio.distanceToMeters('0','m'),null);
+ assert.equal(cardio.distanceToMeters('12.345','m'),null);
+ assert.equal(cardio.distanceFromMeters(1250.25,'km'),1.25025);
+ assert.equal(cardio.distanceToMeters(cardio.distanceFromMeters(1250.25,'km'),'km'),1250.25);
+ assert.equal(cardio.distanceLabel(5000),'5 km');
+ assert.equal(cardio.distanceLabel(500),'500 m');
+ assert.equal(cardio.distanceLabel(null),'Sin objetivo');
 });
