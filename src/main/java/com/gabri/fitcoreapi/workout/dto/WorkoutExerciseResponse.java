@@ -16,7 +16,11 @@ public record WorkoutExerciseResponse(
         String exerciseCode,
         String imageUrl,
         String thumbnailUrl,
-        String imageAltText
+        String imageAltText,
+        Integer repsMax,
+        Integer targetDurationMaxSeconds,
+        Integer targetRirMin,
+        Integer targetRirMax
 ) {
     public static WorkoutExerciseResponse from(WorkoutExercise value) {
         ExerciseVariant variant = value.getExerciseVariant();
@@ -24,7 +28,9 @@ public record WorkoutExerciseResponse(
                 value.getId(), value.getExerciseOrder(), value.getSets(), value.getReps(),
                 value.getTargetDurationSeconds(), value.getTargetDistanceMeters(), value.getRestSeconds(),
                 variant.getCode(), variant.getName(), variant.getExercise().getCode(), variant.getImageUrl(),
-                variant.getThumbnailUrl(), variant.getImageAltText()
+                variant.getThumbnailUrl(), variant.getImageAltText(),
+                value.getRepsMax(), value.getTargetDurationMaxSeconds(),
+                value.getTargetRirMin(), value.getTargetRirMax()
         );
     }
 }

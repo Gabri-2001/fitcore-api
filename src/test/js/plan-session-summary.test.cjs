@@ -135,3 +135,14 @@ test('plan editor supplies movement patterns and transparently labels assumption
  assert.match(app,/result\.hasAssumedRest/);
  assert.match(app,/No incluye calentamiento/);
 });
+
+test('range duration estimates use low and high targets independently',()=>{
+ const reps=summary.summarize([{sets:2,reps:8,repsMax:12,restSeconds:90}],()=> 'REPETITIONS');
+ assert.equal(reps.lowerSeconds,122);
+ assert.equal(reps.upperSeconds,186);
+ const seconds=summary.summarize([{sets:2,targetDurationSeconds:20,targetDurationMaxSeconds:30,restSeconds:60}],()=> 'SECONDS');
+ assert.equal(seconds.lowerSeconds,100);
+ assert.equal(seconds.upperSeconds,120);
+ const invalid=summary.summarize([{sets:2,reps:12,repsMax:8,restSeconds:90}]);
+ assert.equal(invalid.missingTargets,true);
+});

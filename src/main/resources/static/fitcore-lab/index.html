@@ -1155,6 +1155,34 @@
     </form>
 </dialog>
 
+<dialog id="plan-targets-dialog" class="compact-dialog plan-targets-dialog" aria-labelledby="plan-targets-title">
+    <form id="plan-targets-form">
+        <div class="dialog-heading">
+            <div><p class="eyebrow">PLANIFICACIÓN</p><h2 id="plan-targets-title">Objetivos de la serie</h2>
+                <p id="plan-targets-exercise-name"></p></div>
+            <button type="button" class="icon-button" data-close-plan-targets aria-label="Cerrar">×</button>
+        </div>
+        <div class="plan-targets-body">
+            <p>Define un objetivo fijo dejando el máximo vacío, o indica un rango. El valor inferior también se puede ajustar desde el editor.</p>
+            <div class="plan-targets-fields">
+                <label><span id="plan-targets-min-label">Repeticiones mínimas</span><input id="plan-targets-min" required></label>
+                <label><span id="plan-targets-max-label">Repeticiones máximas (opcional)</span><input id="plan-targets-max"></label>
+            </div>
+            <div id="plan-targets-rir-fields" class="plan-targets-rir">
+                <p><strong>RIR objetivo (opcional)</strong> · Repeticiones que se recomienda dejar en reserva, no el esfuerzo realmente registrado.</p>
+                <div class="plan-targets-fields">
+                    <label>RIR mínimo<input id="plan-targets-rir-min" type="number" min="0" max="10" step="1"></label>
+                    <label>RIR máximo<input id="plan-targets-rir-max" type="number" min="0" max="10" step="1"></label>
+                </div>
+            </div>
+            <p id="plan-targets-error" role="alert"></p>
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="button button-secondary" data-close-plan-targets>Cancelar</button>
+            <button type="submit" class="button button-primary">Guardar objetivos</button>
+        </div>
+    </form>
+</dialog>
 <dialog id="session-muscle-dialog" class="muscle-dialog">
     <div class="dialog-heading"><div><p class="eyebrow">DISTRIBUCIÓN DE LA SESIÓN</p><h2>Músculos trabajados</h2><p>Vista combinada de músculos primarios y secundarios. Los estabilizadores no se incluyen para mantener la lectura clara.</p></div><button class="icon-button" data-close-muscles aria-label="Cerrar">×</button></div>
     <div class="muscle-dialog-layout"><div id="session-muscle-map" class="session-muscle-map"><div class="map-loader">Preparando mapa…</div></div><div><div class="map-legend compact"><span><i class="primary"></i>Primario</span><span><i class="secondary"></i>Secundario</span></div><div id="session-muscle-list" class="session-muscle-list"></div></div></div>
@@ -1198,6 +1226,7 @@
 <script src="./exercise-progress-ui.js" defer></script>
 <script src="./plan-duration-input.js" defer></script>
 <script src="./plan-session-summary.js" defer></script>
+<script src="./plan-targets.js" defer></script>
 <script src="./day-classifier.js" defer></script>
 <script src="./rest-wheel.js" defer></script>
 <script src="./muscle-picker-icons.js" defer></script>

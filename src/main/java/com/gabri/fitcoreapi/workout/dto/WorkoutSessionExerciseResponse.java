@@ -18,6 +18,12 @@ public class WorkoutSessionExerciseResponse {
     private Integer performedDurationMinutes;
     private BigDecimal estimatedCaloriesBurned;
     private String notes;
+    private Integer plannedReps;
+    private Integer plannedRepsMax;
+    private Integer plannedDurationSeconds;
+    private Integer plannedDurationMaxSeconds;
+    private Integer plannedRirMin;
+    private Integer plannedRirMax;
 
     public WorkoutSessionExerciseResponse(
             Long id,
@@ -48,7 +54,7 @@ public class WorkoutSessionExerciseResponse {
     }
 
     public static WorkoutSessionExerciseResponse from(WorkoutSessionExercise sessionExercise) {
-        return new WorkoutSessionExerciseResponse(
+        var response = new WorkoutSessionExerciseResponse(
                 sessionExercise.getId(),
                 sessionExercise.getWorkoutExercise() == null ? null : sessionExercise.getWorkoutExercise().getId(),
                 sessionExercise.getExerciseVariant().getCode(),
@@ -62,7 +68,24 @@ public class WorkoutSessionExerciseResponse {
                 sessionExercise.getEstimatedCaloriesBurned(),
                 sessionExercise.getNotes()
         );
+        var planned = sessionExercise.getWorkoutExercise();
+        if (planned != null) {
+            response.plannedReps = planned.getReps();
+            response.plannedRepsMax = planned.getRepsMax();
+            response.plannedDurationSeconds = planned.getTargetDurationSeconds();
+            response.plannedDurationMaxSeconds = planned.getTargetDurationMaxSeconds();
+            response.plannedRirMin = planned.getTargetRirMin();
+            response.plannedRirMax = planned.getTargetRirMax();
+        }
+        return response;
     }
+
+    public Integer getPlannedReps() { return plannedReps; }
+    public Integer getPlannedRepsMax() { return plannedRepsMax; }
+    public Integer getPlannedDurationSeconds() { return plannedDurationSeconds; }
+    public Integer getPlannedDurationMaxSeconds() { return plannedDurationMaxSeconds; }
+    public Integer getPlannedRirMin() { return plannedRirMin; }
+    public Integer getPlannedRirMax() { return plannedRirMax; }
 
     public Long getId() {
         return id;

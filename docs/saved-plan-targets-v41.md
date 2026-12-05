@@ -1,0 +1,9 @@
+# FitCore V41 — Saved-plan ranges and planned RIR
+
+Phase 4A. V41 is additive: legacy reps/targetDurationSeconds remain the fixed target when their optional maxima are null, or lower limit otherwise. repsMax and targetDurationMaxSeconds are optional; targetRirMin/targetRirMax form an optional pair (0–10, repetition targets only). Range ordering and compatible units are validated in Java, SQL and the editor. Existing clients can still submit fixed-target payloads; a full-plan revision from an old client that omits extended fields is a replacement, not a patch. Use the updated editor for extended plans.
+
+Plan details and duplication preserve all fields. The editor offers "Objetivos de la serie" in the row actions; lower targets remain editable via the existing steppers. Changing a lower target above its maximum requires correction before saving. Changing between repetition and timed variants resets incompatible targets, not series or rest. The session duration estimate uses lower/upper targets. During plan import, extended targets are returned separately as planned fields from the linked plan exercise; the incomplete actual sets start with null repetitions, duration, distance and RIR/RPE. Legacy fixed-target session prefill stays unchanged for backward compatibility. No target is copied into completed results automatically.
+
+Tests cover data validation, copy/revision, persistence reload, separate session targets, front-end helpers and estimates. Real browser visual verification remains necessary.
+
+Out of scope: per-side actual logging and its volume/1RM semantics, saved-plan cardio and circuit structures, template seeds/publication/import, full user-specific planning. Do not enable the 13 templates until these paths can preserve their full meaning. Future steps should keep historical plans and activity records intact.

@@ -31,6 +31,15 @@ public class WorkoutExercise extends BaseEntity {
     @Column(name="target_distance_meters",precision=12,scale=2)
     private java.math.BigDecimal targetDistanceMeters;
 
+    @Column(name = "reps_max")
+    private Integer repsMax;
+    @Column(name = "target_duration_max_seconds")
+    private Integer targetDurationMaxSeconds;
+    @Column(name = "target_rir_min")
+    private Integer targetRirMin;
+    @Column(name = "target_rir_max")
+    private Integer targetRirMax;
+
     @Column(name = "rest_seconds")
     private Integer restSeconds;
 
@@ -57,6 +66,41 @@ public class WorkoutExercise extends BaseEntity {
     }
     public Integer getTargetDurationSeconds() { return targetDurationSeconds; }
     public java.math.BigDecimal getTargetDistanceMeters() { return targetDistanceMeters; }
+
+    public Integer getRepsMax() { return repsMax; }
+    public Integer getTargetDurationMaxSeconds() { return targetDurationMaxSeconds; }
+    public Integer getTargetRirMin() { return targetRirMin; }
+    public Integer getTargetRirMax() { return targetRirMax; }
+
+    /** Legacy fixed targets remain unchanged; optional maxima and RIR are planned only. */
+    public void configureTargetExtensions(Integer repsMax, Integer durationMax,
+            Integer rirMin, Integer rirMax) {
+        if (repsMax != null && (reps == null || reps < 1 || repsMax < reps ||
+                targetDurationSeconds != null || durationMax != null))
+            throw new IllegalArgumentException("Rango de repeticiones no válido");
+        if (durationMax != null && (targetDurationSeconds == null || targetDurationSeconds < 1 ||
+                durationMax < targetDurationSeconds || reps != null || repsMax != null))
+            throw new IllegalArgumentException("Rango de duración no válido");
+        if ((rirMin == null) != (rirMax == null) ||
+                (rirMin != null && (reps == null || reps < 1 || targetDurationSeconds != null ||
+                        rirMin < 0 || rirMax > 10 || rirMax < rirMin)))
+            throw new IllegalArgumentException("Rango de RIR objetivo no válido");
+        this.repsMax = repsMax;
+        this.targetDurationMaxSeconds = durationMax;
+        this.targetRirMin = rirMin;
+        this.targetRirMax = rirMax;
+    }
+
+    public boolean hasExtendedTargets() {
+        return repsMax != null || targetDurationMaxSeconds != null || targetRirMin != null;
+    }
+
+    public WorkoutExercise copyPrescription() {
+        var copy = new WorkoutExercise(exerciseVariant, sets, reps, restSeconds,
+                exerciseOrder, targetDurationSeconds, targetDistanceMeters);
+        copy.configureTargetExtensions(repsMax, targetDurationMaxSeconds, targetRirMin, targetRirMax);
+        return copy;
+    }
 
     public void setWorkoutDay(WorkoutDay workoutDay) {
         this.workoutDay = workoutDay;
@@ -98,5 +142,7 @@ public class WorkoutExercise extends BaseEntity {
         this.sets = sets;
         this.reps = reps;
         this.restSeconds = restSeconds;
+        // The legacy fixed-target mutator is not a ranged prescription editor.
+        configureTargetExtensions(null, null, null, null);
     }
 }

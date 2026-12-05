@@ -130,4 +130,39 @@ class WorkoutSessionPlanImportTest {
         assertThrows(BusinessRuleException.class, () -> service.importPlannedExercises(7L,44L));
         verify(sessions,never()).save(any());
     }
+
+    @Test
+    void extendedPlanTargetsAreReturnedWithoutInventingPerformedValues() {
+        WorkoutDay day = day(21L);
+        WorkoutExercise first = planned("reps", 1, 2, 8, null, 90, "EXTERNAL_LOAD");
+        first.configureTargetExtensions(12, null, 3, 4);
+        WorkoutExercise timed = planned("timed", 2, 2, null, 20, 60, "BODYWEIGHT");
+        timed.configureTargetExtensions(null, 30, null, null);
+        day.addWorkoutExercise(first);
+        day.addWorkoutExercise(timed);
+        when(users.findById(7L)).thenReturn(Optional.of(user));
+        when(user.getId()).thenReturn(7L);
+        when(entityManager.find(WorkoutDay.class, 21L)).thenReturn(day);
+        when(sessions.save(any(WorkoutSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var result = service.createWorkoutSession(7L, 21L, LocalDate.of(2026,11,21),
+                WorkoutSessionCategory.HYPERTROPHY, WorkoutSessionIntensity.MODERATE, null, null, null);
+        for (var exercise : result.getSessionExercises()) {
+            assertEquals(2, exercise.getSetLogs().size());
+            for (var set : exercise.getSetLogs()) {
+                assertNull(set.getReps());
+                assertNull(set.getDurationSeconds());
+                assertNull(set.getRir());
+                assertNull(set.getRpe());
+                assertFalse(set.isCompleted());
+            }
+        }
+        var a = com.gabri.fitcoreapi.workout.dto.WorkoutSessionExerciseResponse.from(result.getSessionExercises().getFirst());
+        var b = com.gabri.fitcoreapi.workout.dto.WorkoutSessionExerciseResponse.from(result.getSessionExercises().getLast());
+        assertEquals(8, a.getPlannedReps());
+        assertEquals(12, a.getPlannedRepsMax());
+        assertEquals(3, a.getPlannedRirMin());
+        assertEquals(4, a.getPlannedRirMax());
+        assertEquals(20, b.getPlannedDurationSeconds());
+        assertEquals(30, b.getPlannedDurationMaxSeconds());
+    }
 }

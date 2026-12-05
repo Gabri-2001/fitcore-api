@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(40, version);
+        assertEquals(41, version);
     }
 
     @Autowired
@@ -137,6 +137,35 @@ class FlywayPostgresIntegrationTest {
         assertEquals(1, jdbcTemplate.queryForObject("select count(*) from workout_template_circuits where template_id = ?", Integer.class, found.getId()));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> found.addCircuit("Stored", 1, 2, 2, 60, 120, null));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsSavedPlanRangesAndFixedLegacyTargets() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Plan range test","v41-plan-range@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan = new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Range test",null,1,true,java.time.LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        var day = new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Push",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.PUSH);
+        var variant = variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var ranged = new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,8,150,1);
+        ranged.configureTargetExtensions(12,null,3,4);
+        day.addWorkoutExercise(ranged);
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,10,90,2));
+        plan.addWorkoutDay(day);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id = plan.getId();
+        templateEntityManager.clear();
+        var loaded = templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutPlan.class,id);
+        var rows = loaded.getWorkoutDays().getFirst().getWorkoutExercises().stream()
+                .sorted(java.util.Comparator.comparing(com.gabri.fitcoreapi.workout.domain.WorkoutExercise::getExerciseOrder)).toList();
+        assertEquals(12,rows.getFirst().getRepsMax());
+        assertEquals(4,rows.getFirst().getTargetRirMax());
+        assertEquals(10,rows.getLast().getReps());
+        org.junit.jupiter.api.Assertions.assertNull(rows.getLast().getRepsMax());
     }
 
     @Test

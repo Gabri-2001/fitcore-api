@@ -4638,3 +4638,18 @@ body.resting .toast-region { bottom: 190px; }
 @media(max-width:390px) {
     .equipment-filter-list {grid-template-columns:1fr;}
 }
+
+/* V41 — planned targets, visually subordinate to exercise identity */
+.plan-targets-dialog { width:min(520px,calc(100vw - 28px)); max-height:calc(100vh - 28px); padding:0; overflow:auto; }
+.plan-targets-body { padding:18px 26px; display:grid; gap:14px; }
+.plan-targets-body p { margin:0; font-size:12px; color:var(--muted); line-height:1.55; }
+.plan-targets-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.plan-targets-fields label { min-width:0; display:grid; gap:6px; font-size:12px; font-weight:600; }
+.plan-targets-fields input { min-width:0; width:100%; }
+.plan-targets-rir { display:grid; gap:10px; padding-top:12px; border-top:1px solid var(--line); }
+.plan-targets-rir[hidden] { display:none; }
+#plan-targets-error { color:#b42318; }
+#plan-targets-error:empty { display:none; }
+.plan-exercise-identity .plan-target-hint { color:var(--green-2); font-weight:600; white-space:normal; }
+.session-planned-target { padding:8px 18px; font-size:11px; color:var(--green-2); background:#eef6eb; border-top:1px solid var(--line); }
+@media(max-width:480px){ .plan-targets-fields {grid-template-columns:1fr;} .plan-targets-body {padding:16px;} }

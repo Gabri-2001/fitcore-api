@@ -142,4 +142,51 @@ class WorkoutPlanServiceTest {
         ReflectionTestUtils.setField(value, "id", id);
         return value;
     }
+
+    @Test
+    void createAndDuplicatePreserveExtendedTargets() throws Exception {
+        User user = new User("Test", "range@test.com", 24, null, null);
+        var variant = mock(ExerciseVariant.class);
+        var base = mock(Exercise.class);
+        when(variant.getExercise()).thenReturn(base);
+        when(base.getDefaultUnit()).thenReturn("REPETITIONS");
+        when(exerciseVariantRepository.findByCodeAndActiveTrue("press")).thenReturn(Optional.of(variant));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.empty());
+        when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(i -> i.getArgument(0));
+        var request = new com.fasterxml.jackson.databind.ObjectMapper().readValue("""
+                {"name":"Push","dayOrder":1,"dayType":"PUSH","exercises":[
+                {"exerciseVariantCode":"press","sets":2,"reps":8,"repsMax":12,
+                 "targetRirMin":3,"targetRirMax":4,"restSeconds":150,"exerciseOrder":1}]}
+                """, com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+        var first = workoutPlanService.createWorkoutPlan(1L,"Plan",null,LocalDate.of(2026,12,1),java.util.List.of(request));
+        var stored = first.getWorkoutDays().getFirst().getWorkoutExercises().getFirst();
+        assertEquals(8, stored.getReps());
+        assertEquals(12, stored.getRepsMax());
+        assertEquals(3, stored.getTargetRirMin());
+        assertEquals(4, stored.getTargetRirMax());
+        when(workoutPlanRepository.findByIdAndUser(42L,user)).thenReturn(Optional.of(first));
+        var copy = workoutPlanService.duplicateWorkoutPlan(1L,42L,"Copy",LocalDate.of(2026,12,2));
+        var copied = copy.getWorkoutDays().getFirst().getWorkoutExercises().getFirst();
+        assertNotSame(stored,copied);
+        assertEquals(12,copied.getRepsMax());
+        assertEquals(4,copied.getTargetRirMax());
+        var revised = workoutPlanService.reviseWorkoutPlan(1L,42L,"Revised",null,LocalDate.of(2026,12,3),java.util.List.of(request));
+        assertEquals(12,revised.getWorkoutDays().getFirst().getWorkoutExercises().getFirst().getRepsMax());
+    }
+
+    @Test
+    void rejectsInvalidRangesAndPreservesLegacyCopy() {
+        var variant = mock(ExerciseVariant.class);
+        var exercise = new WorkoutExercise(variant,2,8,90,1);
+        assertThrows(IllegalArgumentException.class, () -> exercise.configureTargetExtensions(7,null,null,null));
+        assertThrows(IllegalArgumentException.class, () -> exercise.configureTargetExtensions(null,30,null,null));
+        assertThrows(IllegalArgumentException.class, () -> exercise.configureTargetExtensions(null,null,4,3));
+        assertThrows(IllegalArgumentException.class, () -> exercise.configureTargetExtensions(null,null,3,null));
+        assertFalse(exercise.copyPrescription().hasExtendedTargets());
+        var timed = new WorkoutExercise(variant,2,null,60,1,20,null);
+        timed.configureTargetExtensions(null,30,null,null);
+        assertEquals(30,timed.copyPrescription().getTargetDurationMaxSeconds());
+        assertThrows(IllegalArgumentException.class, () -> timed.configureTargetExtensions(null,30,3,4));
+    }
 }

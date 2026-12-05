@@ -197,10 +197,7 @@ public class WorkoutPlanService {
                     day.setDayTypeManual(sourceDay.isDayTypeManual());
                     sourceDay.getWorkoutExercises().stream()
                             .sorted(java.util.Comparator.comparing(WorkoutExercise::getExerciseOrder))
-                            .forEach(sourceExercise -> day.addWorkoutExercise(new WorkoutExercise(
-                                    sourceExercise.getExerciseVariant(), sourceExercise.getSets(), sourceExercise.getReps(),
-                                    sourceExercise.getRestSeconds(), sourceExercise.getExerciseOrder(),
-                                    sourceExercise.getTargetDurationSeconds(), sourceExercise.getTargetDistanceMeters())));
+                            .forEach(sourceExercise -> day.addWorkoutExercise(sourceExercise.copyPrescription()));
                     target.addWorkoutDay(day);
                 });
     }
@@ -231,11 +228,18 @@ public class WorkoutPlanService {
                 } else if (exerciseRequest.getReps() == null || exerciseRequest.getReps() < 1) {
                     throw new BusinessRuleException("El ejercicio requiere repeticiones");
                 }
-                day.addWorkoutExercise(new WorkoutExercise(
+                var exercise = new WorkoutExercise(
                         variant, exerciseRequest.getSets(), exerciseRequest.getReps(),
                         exerciseRequest.getRestSeconds(), exerciseRequest.getExerciseOrder(),
-                        exerciseRequest.getTargetDurationSeconds(), exerciseRequest.getTargetDistanceMeters()
-                ));
+                        exerciseRequest.getTargetDurationSeconds(), exerciseRequest.getTargetDistanceMeters());
+                try {
+                    exercise.configureTargetExtensions(exerciseRequest.getRepsMax(),
+                            exerciseRequest.getTargetDurationMaxSeconds(),
+                            exerciseRequest.getTargetRirMin(), exerciseRequest.getTargetRirMax());
+                } catch (IllegalArgumentException ex) {
+                    throw new BusinessRuleException(ex.getMessage());
+                }
+                day.addWorkoutExercise(exercise);
             }
             plan.addWorkoutDay(day);
         }

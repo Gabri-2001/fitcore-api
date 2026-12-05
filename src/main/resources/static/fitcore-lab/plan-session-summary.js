@@ -26,18 +26,19 @@
             const timed=unitFor(e.exerciseVariantCode)==='SECONDS';
             if(timed)hasTimedExercise=true;
             const target=Number(timed?e.targetDurationSeconds:e.reps);
-            if(!Number.isFinite(target)||target<=0) {
+            const upper=Number((timed?e.targetDurationMaxSeconds:e.repsMax)??target);
+            if(!Number.isFinite(target)||target<=0||!Number.isFinite(upper)||upper<target) {
                 missingTargets=true;
                 continue;
             }
             quantified++;
             if(timed) {
                 low+=sets*target;
-                high+=sets*target;
+                high+=sets*upper;
             } else {
                 // Broad cadence estimate: 2–4 seconds per repetition.
                 low+=sets*target*2;
-                high+=sets*target*4;
+                high+=sets*upper*4;
             }
             // No need to rest after the last set of an exercise.
             const pauses=Math.max(0,sets-1);

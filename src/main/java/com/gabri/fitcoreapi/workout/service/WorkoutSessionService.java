@@ -125,16 +125,19 @@ public class WorkoutSessionService {
                             planned, planned.getExerciseVariant(), planned.getRestSeconds(),
                             false, 0, 0, null, null, null, null
                     );
+                    // Extended targets remain recommendations, never measured results.
+                    // Preserve historical prefill for legacy fixed-target plans.
+                    boolean extended = planned.hasExtendedTargets();
                     for (int number = 1; number <= planned.getSets(); number++) {
                         ExerciseSetLog set = new ExerciseSetLog(
-                                sessionExercise, number, null, planned.getReps(),
+                                sessionExercise, number, null, extended ? null : planned.getReps(),
                                 null, null, false, null
                         );
                         String loadMode = "BODYWEIGHT".equals(
                                 planned.getExerciseVariant().getResistanceSource())
                                 ? "BODYWEIGHT" : "EXTERNAL_LOAD";
-                        set.updateMetrics(planned.getTargetDurationSeconds(),
-                                planned.getTargetDistanceMeters(), null, null, loadMode);
+                        set.updateMetrics(extended ? null : planned.getTargetDurationSeconds(),
+                                extended ? null : planned.getTargetDistanceMeters(), null, null, loadMode);
                         sessionExercise.addSetLog(set);
                     }
                     session.addSessionExercise(sessionExercise);
