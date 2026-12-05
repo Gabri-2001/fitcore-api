@@ -40,6 +40,24 @@ public class WorkoutDay extends BaseEntity {
     @OneToMany(mappedBy = "workoutDay", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<WorkoutExercise> workoutExercises = new ArrayList<>();
 
+    @OneToMany(mappedBy = "workoutDay", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<WorkoutDayCardioBlock> cardioBlocks = new ArrayList<>();
+
+    public List<WorkoutDayCardioBlock> getCardioBlocks() {
+        return cardioBlocks.stream().sorted(java.util.Comparator.comparingInt(WorkoutDayCardioBlock::getBlockOrder)).toList();
+    }
+
+    public void addCardioBlock(WorkoutDayCardioBlock block) {
+        java.util.Objects.requireNonNull(block);
+        if (dayType == WorkoutDayType.REST)
+            throw new IllegalArgumentException("Un día de descanso no admite cardio planificado");
+        if (cardioBlocks.stream().anyMatch(b -> b.getBlockOrder() == block.getBlockOrder())
+                || workoutExercises.stream().anyMatch(e -> java.util.Objects.equals(e.getExerciseOrder(), block.getBlockOrder())))
+            throw new IllegalArgumentException("La posición del cardio está duplicada");
+        block.setWorkoutDay(this);
+        cardioBlocks.add(block);
+    }
+
     protected WorkoutDay() {
     }
 
@@ -54,6 +72,8 @@ public class WorkoutDay extends BaseEntity {
     }
 
     public void addWorkoutExercise(WorkoutExercise workoutExercise) {
+        if (cardioBlocks.stream().anyMatch(b -> java.util.Objects.equals(b.getBlockOrder(), workoutExercise.getExerciseOrder())))
+            throw new IllegalArgumentException("La posición del ejercicio coincide con un bloque de cardio");
         workoutExercises.add(workoutExercise);
         workoutExercise.setWorkoutDay(this);
     }

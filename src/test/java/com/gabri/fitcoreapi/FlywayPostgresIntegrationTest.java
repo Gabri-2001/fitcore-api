@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(42, version);
+        assertEquals(43, version);
     }
 
     @Autowired
@@ -196,6 +196,49 @@ class FlywayPostgresIntegrationTest {
         assertEquals("TOTAL",rows.getLast().getCountingMode().name());
         var sessionExercise=new com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise(rows.getFirst(),rows.getFirst().getExerciseVariant(),60,false,0,0,null,null,null,null);
         assertEquals("PER_SIDE",sessionExercise.getCountingMode().name());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsMixedCardioPlanAndAllDayCategories() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Cardio test","v43-cardio@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan = new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Mixed test",null,1,true,java.time.LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        int order=1;
+        for (var type : com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            var day = new com.gabri.fitcoreapi.workout.domain.WorkoutDay(type.name(),order++,type);
+            if(type == com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED) {
+                var variant = variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+                day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,10,90,2));
+                var request = new com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest(1,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.WALK,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.WARM_UP,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.EASY,300,300,null,"Easy");
+                day.addCardioBlock(request.toDomain());
+                var main = new com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest(3,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE,600,900,null,"Talk test");
+                day.addCardioBlock(main.toDomain());
+            }
+            plan.addWorkoutDay(day);
+        }
+        int activitiesBefore = jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id = plan.getId();
+        templateEntityManager.clear();
+        var loaded=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutPlan.class,id);
+        assertEquals(13,loaded.getWorkoutDays().size());
+        var mixed=loaded.getWorkoutDays().stream().filter(day -> day.getDayType()==com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(1,3),mixed.getCardioBlocks().stream().map(b->b.getBlockOrder()).toList());
+        assertEquals(2,mixed.getWorkoutExercises().getFirst().getExerciseOrder());
+        var dto=com.gabri.fitcoreapi.workout.dto.WorkoutDayResponse.from(mixed);
+        assertEquals(900,dto.cardioBlocks().getLast().durationMaxSeconds());
+        org.junit.jupiter.api.Assertions.assertNull(dto.cardioBlocks().getLast().targetDistanceMeters());
+        assertEquals(activitiesBefore,jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
     }
 
     @Test

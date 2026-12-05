@@ -134,6 +134,8 @@ public class WorkoutPlanService {
         WorkoutDay day = workoutDayRepository.findByIdAndWorkoutPlanIdAndWorkoutPlanUserId(
                         workoutDayId, workoutPlanId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workout day not found with id: " + workoutDayId));
+        if (!day.getCardioBlocks().isEmpty())
+            throw new BusinessRuleException("Utiliza una revisión con orden completo de ejercicios y cardio");
         List<WorkoutExercise> current = workoutExerciseRepository.findByWorkoutDayOrderByExerciseOrder(day);
 
         if (orderedExerciseIds == null || orderedExerciseIds.size() != current.size()
@@ -162,6 +164,11 @@ public class WorkoutPlanService {
             throw new BusinessRuleException("The revised plan cannot start before the current plan");
         }
 
+        // Old editors only serialize exercises and would silently remove cardio.
+        if (current.getWorkoutDays().stream().anyMatch(day -> !day.getCardioBlocks().isEmpty()) &&
+                (dayRequests == null || dayRequests.isEmpty() ||
+                 dayRequests.stream().anyMatch(day -> !day.hasExplicitCardioBlocks())))
+            throw new BusinessRuleException("Actualiza el editor para revisar un plan con bloques de cardio");
         current.deactivate(endDateBefore(effectiveDate, current.getStartDate()));
         WorkoutPlan revised = new WorkoutPlan(current.getPlanGroupId(), name, description,
                 current.getVersion() + 1, true, effectiveDate, null);
@@ -198,6 +205,7 @@ public class WorkoutPlanService {
                     sourceDay.getWorkoutExercises().stream()
                             .sorted(java.util.Comparator.comparing(WorkoutExercise::getExerciseOrder))
                             .forEach(sourceExercise -> day.addWorkoutExercise(sourceExercise.copyPrescription()));
+                    sourceDay.getCardioBlocks().forEach(block -> day.addCardioBlock(block.copyPrescription()));
                     target.addWorkoutDay(day);
                 });
     }
@@ -241,6 +249,22 @@ public class WorkoutPlanService {
                     throw new BusinessRuleException(ex.getMessage());
                 }
                 day.addWorkoutExercise(exercise);
+            }
+            for (var cardio : dayRequest.getCardioBlocks()) {
+                try {
+                    if (cardio == null) throw new IllegalArgumentException("Bloque cardiovascular vacío");
+                    var block = cardio.toDomain();
+                    if (!exerciseOrders.add(block.getBlockOrder()))
+                        throw new IllegalArgumentException("La posición del cardio coincide con otra actividad");
+                    day.addCardioBlock(block);
+                } catch (IllegalArgumentException ex) {
+                    throw new BusinessRuleException(ex.getMessage());
+                }
+            }
+            if (!day.getCardioBlocks().isEmpty()) {
+                for (int position = 1; position <= exerciseOrders.size(); position++)
+                    if (!exerciseOrders.contains(position))
+                        throw new BusinessRuleException("El orden conjunto de ejercicios y cardio debe ser consecutivo");
             }
             plan.addWorkoutDay(day);
         }

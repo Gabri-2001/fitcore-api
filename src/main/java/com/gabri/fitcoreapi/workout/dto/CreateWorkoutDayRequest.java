@@ -22,6 +22,15 @@ public class CreateWorkoutDayRequest {
     @Valid
     private List<CreateWorkoutExerciseRequest> exercises = new ArrayList<>();
 
+    // Null means the client does not understand cardio; empty means explicitly no blocks.
+    @Valid
+    private List<@NotNull CreateWorkoutDayCardioBlockRequest> cardioBlocks;
+
+    public boolean hasExplicitCardioBlocks() { return cardioBlocks != null; }
+    public List<CreateWorkoutDayCardioBlockRequest> getCardioBlocks() {
+        return cardioBlocks == null ? List.of() : cardioBlocks;
+    }
+
     public CreateWorkoutDayRequest() {
     }
 

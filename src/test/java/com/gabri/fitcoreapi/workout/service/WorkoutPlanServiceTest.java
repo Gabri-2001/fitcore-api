@@ -189,4 +189,32 @@ class WorkoutPlanServiceTest {
         assertEquals(30,timed.copyPrescription().getTargetDurationMaxSeconds());
         assertThrows(IllegalArgumentException.class, () -> timed.configureTargetExtensions(null,30,3,4));
     }
+
+    @Test
+    void cardioPlanCreationAndDuplicationPreserveOrderedBlocks() throws Exception {
+        User user = new User("Test", "cardio@test.com", 24, null, null);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.empty());
+        when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(i -> i.getArgument(0));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var request = mapper.readValue("""
+                {"name":"Cardio","dayOrder":1,"dayType":"CARDIO","exercises":[],
+                 "cardioBlocks":[{"blockOrder":1,"modality":"WALK","phase":"MAIN",
+                 "intensity":"MODERATE","durationMinSeconds":600,"durationMaxSeconds":1200}]}
+                """, com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+        var first=workoutPlanService.createWorkoutPlan(1L,"Plan",null,LocalDate.of(2026,12,1),java.util.List.of(request));
+        var block=first.getWorkoutDays().getFirst().getCardioBlocks().getFirst();
+        assertEquals(1200,block.getPrescription().getDurationMaxSeconds());
+        when(workoutPlanRepository.findByIdAndUser(42L,user)).thenReturn(Optional.of(first));
+        var copy=workoutPlanService.duplicateWorkoutPlan(1L,42L,"Copy",LocalDate.of(2026,12,2));
+        var copied=copy.getWorkoutDays().getFirst().getCardioBlocks().getFirst();
+        assertNotSame(block,copied);
+        assertNotSame(block.getPrescription(),copied.getPrescription());
+        assertEquals(1200,copied.getPrescription().getDurationMaxSeconds());
+        var oldRequest=mapper.readValue("""
+                {"name":"Cardio","dayOrder":1,"dayType":"CARDIO","exercises":[]}
+                """,com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+        assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->workoutPlanService.reviseWorkoutPlan(1L,42L,"Revised",null,LocalDate.of(2026,12,3),java.util.List.of(oldRequest)));
+    }
 }

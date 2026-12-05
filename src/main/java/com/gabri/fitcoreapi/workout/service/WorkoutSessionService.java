@@ -118,6 +118,9 @@ public class WorkoutSessionService {
      * belonging to an existing session.
      */
     private void populateFromWorkoutDay(WorkoutSession session, WorkoutDay workoutDay) {
+        // Until session cardio recording exists, never silently import just the strength portion.
+        if (!workoutDay.getCardioBlocks().isEmpty())
+            throw new BusinessRuleException("El registro de sesiones con cardio planificado todavía no está disponible");
         workoutDay.getWorkoutExercises().stream()
                 .sorted(Comparator.comparing(WorkoutExercise::getExerciseOrder))
                 .forEach(planned -> {

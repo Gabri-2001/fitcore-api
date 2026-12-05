@@ -13,7 +13,8 @@ public record WorkoutDayResponse(
         Integer dayOrder,
         WorkoutDayType dayType,
         boolean dayTypeManual,
-        List<WorkoutExerciseResponse> exercises
+        List<WorkoutExerciseResponse> exercises,
+        List<WorkoutDayCardioBlockResponse> cardioBlocks
 ) {
     public static WorkoutDayResponse from(WorkoutDay value) {
         return new WorkoutDayResponse(
@@ -21,7 +22,8 @@ public record WorkoutDayResponse(
                 value.getWorkoutExercises().stream()
                         .sorted(Comparator.comparing(WorkoutExercise::getExerciseOrder))
                         .map(WorkoutExerciseResponse::from)
-                        .toList()
+                        .toList(),
+                value.getCardioBlocks().stream().map(WorkoutDayCardioBlockResponse::from).toList()
         );
     }
 }
