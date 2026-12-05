@@ -47,7 +47,8 @@ test('both classification modes are independently controlled and preserve manual
 test('day drag-and-drop orders card shells and retains keyboard-accessible menu buttons',()=>{
  assert.match(app,/class="plan-day-tab-shell"/);
  assert.match(app,/class="plan-day-actions-trigger"/);
- assert.match(app,/isDay \? '\.plan-day-tab-shell' : '\.exercise-editor'/);
+ assert.match(app,/isDay \? '\.plan-day-tab-shell' : '\.plan-activity-row'/);
+ assert.match(app,/FitCorePlanCardio\.reorder\(day,order\)/);
  assert.match(app,/\? 'planDayIndex'/);
  assert.match(app,/aria-haspopup="menu"/);
  assert.match(app,/role="menu"/);

@@ -63,3 +63,26 @@ test('editor lifecycle, shared drag, explicit empty arrays and session guard are
  assert.match(app,/data-plan-step/);assert.match(app,/linkedDay\.cardioBlocks\?\.length/);
  assert.deepEqual(cardio.serialize({exercises:[]},e=>e),{exercises:[],cardioBlocks:[]});
 });
+
+test('cardio wheel preserves exact values and never offers zero or a maximum below minimum',()=>{
+ const values=cardio.durationOptions(617);
+ assert.ok(values.includes(617));assert.ok(values.includes(600));assert.ok(values.includes(900));
+ assert.ok(!values.includes(0));assert.ok(values.includes(5));assert.ok(values.includes(135));
+ assert.ok(values.every((v,i)=>i===0||v>values[i-1]));
+ const max=cardio.durationOptions(600,617);
+ assert.equal(max[0],617);assert.ok(max.every(v=>v>=617));assert.ok(max.includes(660));
+ assert.deepEqual(cardio.durationOptions(359999,359999),[359999]);
+});
+test('cardio row reserves order gutter and matches exercise table, modal shares duration wheel',()=>{
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8'),css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+ const row=app.slice(app.indexOf('function cardioEditor('),app.indexOf('function updatePlanCardioDurationMode'));
+ assert.match(row,/plan-order-controls/);assert.match(row,/plan-cardio-na/);
+ assert.doesNotMatch(row,/plan-cardio-tag/);assert.match(row,/data-plan-row-menu-toggle/);
+ assert.match(css,/#view-plans \.plan-cardio-editor\s*\{[^}]*position:relative;[^}]*grid-template-columns:minmax\(220px,1fr\) 94px 104px 112px 46px;[^}]*padding:10px 11px 10px 51px/);
+ assert.match(html,/id="plan-cardio-duration-mode"/);
+ assert.match(html,/data-cardio-duration-wheel="min"/);assert.match(html,/data-cardio-duration-wheel="max"/);
+ assert.match(app,/mode:'plan-cardio',seconds,input/);
+ assert.match(app,/FitCorePlanCardio\.durationOptions\(seconds,minimum\)/);
+ assert.match(app,/context\?\.mode==='plan-cardio'/);
+ assert.match(app,/plan-cardio-duration-mode'\)\.value==='range'/);
+});

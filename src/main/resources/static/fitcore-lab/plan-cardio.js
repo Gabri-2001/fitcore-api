@@ -78,7 +78,20 @@
         return {...base,structure:'MIXED',focus:[],confidence:complete?(base.missingEvidence?'medium':'high'):'low',
             provisional:!complete,reasons:complete?[]:base.reasons};
     }
-    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification});
+    // Reuse the rest wheel interaction with practical cardio increments.
+    // Preserve exact saved values and allow manual entry up to 99:59:59.
+    function durationOptions(saved,minimum=1){
+        const lower=positive(minimum)&&minimum<=359999?minimum:1;
+        const values=new Set([lower]);
+        for(let v=5;v<=120;v+=5)if(v>=lower)values.add(v);
+        for(let v=135;v<=300;v+=15)if(v>=lower)values.add(v);
+        for(let v=360;v<=7200;v+=60)if(v>=lower)values.add(v);
+        // Long-duration goals are unusual but must remain editable without rounding.
+        for(let v=7500;v<=359999;v+=300)if(v>=lower)values.add(v);
+        if(positive(saved)&&saved>=lower&&saved<=359999)values.add(saved);
+        return [...values].sort((a,b)=>a-b);
+    }
+    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions});
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     root.FitCorePlanCardio=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

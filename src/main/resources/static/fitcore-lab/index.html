@@ -1163,9 +1163,19 @@
             <label>Modalidad<select id="plan-cardio-modality" required></select></label>
             <div class="plan-targets-fields"><label>Fase<select id="plan-cardio-phase" required></select></label>
             <label>Intensidad<select id="plan-cardio-intensity" required></select></label></div>
-            <div class="plan-targets-fields"><label>Duración mínima (HH:MM:SS)<input id="plan-cardio-min" required placeholder="00:10:00"></label>
-            <label>Duración máxima (opcional)<input id="plan-cardio-max" placeholder="00:15:00"></label></div>
-            <p>Deja el máximo vacío para fijar una duración. Intensidad moderada: permite conversar, pero no cantar cómodamente.</p>
+            <div class="plan-cardio-duration-section">
+                <label>Objetivo de duración<select id="plan-cardio-duration-mode"><option value="fixed">Tiempo fijo</option><option value="range" selected>Rango de tiempo</option></select></label>
+                <div class="plan-targets-fields plan-cardio-duration-fields">
+                    <div class="plan-cardio-duration-field"><label for="plan-cardio-min" id="plan-cardio-min-label">Duración mínima</label>
+                        <div class="plan-cardio-time-control"><input id="plan-cardio-min" type="text" inputmode="numeric" autocomplete="off" maxlength="8" required placeholder="00:10:00" aria-describedby="plan-cardio-time-hint">
+                        <button type="button" data-cardio-duration-wheel="min" aria-label="Seleccionar duración mínima con rueda" aria-haspopup="dialog" aria-controls="rest-settings-dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div></div>
+                    <div class="plan-cardio-duration-field" id="plan-cardio-max-field"><label for="plan-cardio-max">Duración máxima</label>
+                        <div class="plan-cardio-time-control"><input id="plan-cardio-max" type="text" inputmode="numeric" autocomplete="off" maxlength="8" required placeholder="00:15:00" aria-describedby="plan-cardio-time-hint">
+                        <button type="button" data-cardio-duration-wheel="max" aria-label="Seleccionar duración máxima con rueda" aria-haspopup="dialog" aria-controls="rest-settings-dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div></div>
+                </div>
+                <p id="plan-cardio-time-hint">Usa el reloj para seleccionar el tiempo con la rueda, o escribe los dígitos en formato HH:MM:SS.</p>
+            </div>
+            <p>Intensidad moderada: permite conversar, pero no cantar cómodamente.</p>
             <label>Distancia objetivo (m, opcional)<input id="plan-cardio-distance" type="number" min="0.01" max="9999999999.99" step="0.01"></label>
             <label>Instrucciones (opcional)<textarea id="plan-cardio-instructions" rows="2" maxlength="1000"></textarea></label>
             <p id="plan-cardio-error" role="alert"></p>

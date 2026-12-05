@@ -1,0 +1,5 @@
+# FitCore — Cardio editor visual corrections
+
+Cardio rows now use the same five-column table geometry and reserved drag gutter as exercise rows. Non-applicable series/rest display an em dash; duration occupies the goal column with stacked bounds; the duplicate cardio tag is removed. Editing/removal share the existing actions menu. The add button uses aligned flex icon and label.
+
+Time fixed/range is explicit. Both time inputs reuse the existing six-digit HH:MM:SS mask and can open the same scroll/drag/keyboard wheel as rest. Cardio options exclude zero, preserve exact stored values, use 5 s increments to 2 min, 15 s to 5 min, 1 min to 2 h and 5 min beyond; the maximum wheel never offers less than the minimum. Exact values remain editable via keyboard. Changing minimum via wheel raises an incompatible maximum to match; manual invalid ranges are rejected on save. No API/migration changes. Updated obsolete drag selector assertion and added layout/selector/duration regressions. Real browser visual verification remains pending.
