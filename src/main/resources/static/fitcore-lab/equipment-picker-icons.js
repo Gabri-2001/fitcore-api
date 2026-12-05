@@ -1,7 +1,7 @@
 /*
- * FitCore equipment picker artwork (phases 1–5).
+ * FitCore equipment picker artwork (complete collection, phases 1–6).
  * Codes match the existing exercise variants; no filtering logic is duplicated.
- * Add exactly three approved independent assets per development phase.
+ * All 17 equipment codes have independent illustrations; the unfiltered option reuses the all-muscles asset.
  */
 (function(root,factory){
     'use strict';
@@ -31,33 +31,23 @@
         BENCH:'./equipment-icon-bench.svg?v=2',
         BAND:'./equipment-icon-band.svg?v=2',
         MEDICINE_BALL:'./equipment-icon-medicine-ball.svg?v=2',
-        AB_WHEEL:'./equipment-icon-ab-wheel.svg?v=2'
+        AB_WHEEL:'./equipment-icon-ab-wheel.svg?v=2',
+        WRIST_ROLLER:'./equipment-icon-wrist-roller.svg?v=2',
+        NONE:'./equipment-icon-none.svg?v=2'
     });
     // Reuse the EXACT same asset as the 'Todos los músculos' picker.
     // No duplicate image or copied Base64 is stored in this repository.
     const ALL_EQUIPMENT_ICON='./muscle-icon-all.svg?v=2';
-    const ABBREVIATIONS=Object.freeze({
-        WRIST_ROLLER:'RM',NONE:'SE'
-    });
     function icon(code,options={}){
         const selected=String(code||'');
         const css=options.className||'fitcore-equipment-icon';
         if(!/^[a-zA-Z0-9 _-]+$/.test(css))throw new TypeError('Invalid icon class');
-        const asset=selected?IMAGES[selected]:ALL_EQUIPMENT_ICON;
-        if(asset){
-            return '<svg class="'+css+' ei-premium" viewBox="0 0 64 64" '+
-                'focusable="false" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'+
-                '<image href="'+asset+'" x="0" y="0" width="64" height="64" '+
-                'preserveAspectRatio="xMidYMid meet"/></svg>';
-        }
-        // Neutral placeholders remain for equipment not illustrated yet.
         if(selected && !EQUIPMENT.includes(selected))throw new RangeError('Unknown equipment: '+selected);
-        return '<svg class="'+css+' ei-placeholder" viewBox="0 0 64 64" focusable="false" '+
-            'aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'+
-            '<circle cx="32" cy="32" r="30" fill="#eff8e8"/>'+
-            '<circle cx="32" cy="32" r="22" fill="none" stroke="#c0d7bc" stroke-width="1.5"/>'+
-            '<text x="32" y="38" text-anchor="middle" fill="#174c3b" font-size="16" '+
-            'font-weight="800" font-family="system-ui,sans-serif">'+ABBREVIATIONS[selected]+'</text></svg>';
+        const asset=selected?IMAGES[selected]:ALL_EQUIPMENT_ICON;
+        return '<svg class="'+css+' ei-premium" viewBox="0 0 64 64" '+
+            'focusable="false" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'+
+            '<image href="'+asset+'" x="0" y="0" width="64" height="64" '+
+            'preserveAspectRatio="xMidYMid meet"/></svg>';
     }
     return Object.freeze({EQUIPMENT,IMAGES,ALL_EQUIPMENT_ICON,icon});
 });

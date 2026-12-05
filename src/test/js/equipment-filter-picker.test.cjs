@@ -10,30 +10,27 @@ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8');
 const html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
 const css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 
-test('the first fifteen equipment codes have premium illustrations; others remain explicit placeholders',()=>{
+test('all seventeen equipment codes have premium illustrations without placeholders',()=>{
  const expected=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED',
  'MACHINE_PLATE_LOADED','SMITH_MACHINE','BODYWEIGHT','TRAP_BAR','KETTLEBELL',
  'WEIGHT_PLATE','BENCH','BAND','MEDICINE_BALL','AB_WHEEL','WRIST_ROLLER','NONE'];
  assert.deepEqual([...icons.EQUIPMENT],expected);
- const illustrated=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED','MACHINE_PLATE_LOADED',
-  'SMITH_MACHINE','BODYWEIGHT','TRAP_BAR','KETTLEBELL','WEIGHT_PLATE','BENCH',
-  'BAND','MEDICINE_BALL','AB_WHEEL'];
- assert.deepEqual(Object.keys(icons.IMAGES),illustrated);
+ assert.deepEqual(Object.keys(icons.IMAGES),expected);
+ assert.equal(new Set(Object.values(icons.IMAGES)).size,expected.length);
  for(const code of expected){
   const svg=icons.icon(code);
   assert.match(svg,/^<svg /);
   assert.match(svg,/aria-hidden="true"/);
   assert.match(svg,/viewBox="0 0 64 64"/);
-  if(illustrated.includes(code)){
-   assert.match(svg,/ei-premium/);
-   assert.match(svg,/preserveAspectRatio="xMidYMid meet"/);
-  }else{
-   assert.match(svg,/ei-placeholder/);
-   assert.doesNotMatch(svg,/<image/);
-  }
+  assert.match(svg,/ei-premium/);
+  assert.match(svg,/preserveAspectRatio="xMidYMid meet"/);
+  assert.doesNotMatch(svg,/ei-placeholder/);
  }
  assert.match(icons.icon(''),/ei-premium/);
+ assert.notEqual(icons.icon('NONE'),icons.icon('BODYWEIGHT'));
+ assert.notEqual(icons.icon('NONE'),icons.icon(''));
  assert.throws(()=>icons.icon('OTHER'),RangeError);
+ assert.throws(()=>icons.icon('constructor'),RangeError);
  assert.throws(()=>icons.icon('BARBELL',{className:'bad" onload="x"'}),TypeError);
 });
 
@@ -44,7 +41,8 @@ test('each approved equipment illustration is a 360 square independent compresse
   ['MACHINE_PLATE_LOADED','machine-plate-loaded'],
   ['SMITH_MACHINE','smith-machine'],['BODYWEIGHT','bodyweight'],['TRAP_BAR','trap-bar'],
   ['KETTLEBELL','kettlebell'],['WEIGHT_PLATE','weight-plate'],['BENCH','bench'],
-  ['BAND','band'],['MEDICINE_BALL','medicine-ball'],['AB_WHEEL','ab-wheel']
+  ['BAND','band'],['MEDICINE_BALL','medicine-ball'],['AB_WHEEL','ab-wheel'],
+  ['WRIST_ROLLER','wrist-roller'],['NONE','none']
  ]){
   const name='equipment-icon-'+slug+'.svg';
   assert.ok(icons.icon(code).includes('./'+name+'?v=2'));
