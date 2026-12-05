@@ -673,3 +673,19 @@ test('the 13 training types use a coherent icon family across selector, tabs and
  assert.match(app,/planDayIcon\(type\)/);
  assert.match(css,/plan-edit-type-card input:checked \+ \.plan-edit-type-content \.plan-edit-type-symbol/);
 });
+
+test('mobility has its own structure and does not inflate strength series',()=>{
+ const mobility=[{code:'hipRotation9090BodyweightSeated',sets:2,category:'MOBILITY',group:'GLUTES',pattern:'HIP_ROTATION'},
+ {code:'ankleDorsiflexionMobilityBodyweightWall',sets:2,category:'MOBILITY',group:'CALVES',pattern:'ANKLE_DORSIFLEXION'}];
+ const pure=classifier.classify(mobility);
+ assert.equal(pure.structure,'MOBILITY');
+ assert.equal(pure.provisional,false);
+ assert.equal(pure.knownSets,0);
+ assert.equal(pure.mobilitySets,4);
+ assert.deepEqual(pure.directSets,{});
+ const force=toRows([{code:'benchPressBarbellFlatMediumGrip',sets:4},{code:'overheadPressBarbellStanding',sets:4}]);
+ const mixed=classifier.classify([...force,...mobility]);
+ assert.equal(mixed.structure,classifier.classify(force).structure);
+ assert.deepEqual(mixed.directSets,classifier.classify(force).directSets);
+ assert.equal(mixed.coverage,1);
+});

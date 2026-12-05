@@ -33,10 +33,11 @@
     function classify(items){
         const groups={},estimated={},patterns={},families={};
         let upper=0,lower=0,core=0,conditioning=0,knownSets=0,missingSets=0;
-        let pushes=0,pulls=0,knownExercises=0,missingEvidence=0;
+        let pushes=0,pulls=0,knownExercises=0,missingEvidence=0,mobilitySets=0;
         for(const item of items||[]){
             const sets=Number(item.sets);
             if(!Number.isInteger(sets)||sets<1||sets>30)continue;
+            if(item.category==='MOBILITY'){mobilitySets+=sets;continue;}
             if(!VALID.has(item.group)||!item.pattern){missingSets+=sets;continue;}
             knownSets+=sets;knownExercises++;
             groups[item.group]=count(groups,item.group)+sets;
@@ -58,10 +59,17 @@
             }
             families[item.family||item.code||item.group]=true;
         }
-        const all=knownSets+missingSets,eligible=upper+lower;
+        const all=knownSets+missingSets+mobilitySets,eligible=upper+lower;
         const result={structure:null,focus:[],confidence:'low',provisional:true,
-            coverage:all?knownSets/all:0,knownSets,missingSets,missingEvidence,
+            coverage:all?(knownSets+mobilitySets)/all:0,knownSets,missingSets,missingEvidence,mobilitySets,
             directSets:groups,estimatedSets:estimated,patterns,reasons:[]};
+        if(!knownSets&&mobilitySets){
+            result.structure='MOBILITY';
+            result.confidence=missingSets?'low':'high';
+            result.provisional=missingSets>0;
+            if(missingSets)result.reasons.push('Faltan datos de uno o más ejercicios');
+            return result;
+        }
         if(!knownSets){result.reasons.push('Sin ejercicios válidos');return result;}
         if(missingSets)result.reasons.push('Faltan datos de uno o más ejercicios');
         if(missingEvidence)result.reasons.push('Activaciones anatómicas incompletas: estimación conservadora');
@@ -97,8 +105,8 @@
             .slice(0,2).map(([group])=>group);
         if(result.structure==='CORE')result.focus=['CORE'];
         if(knownSets<6||knownExercises<2||result.coverage<1||result.structure==='MIXED')return result;
-        const distinctUpper=(items||[]).filter(e=>UPPER.has(e.group)&&e.sets>0).length;
-        const distinctLower=(items||[]).filter(e=>LOWER.has(e.group)&&e.sets>0).length;
+        const distinctUpper=(items||[]).filter(e=>e.category!=='MOBILITY'&&UPPER.has(e.group)&&e.sets>0).length;
+        const distinctLower=(items||[]).filter(e=>e.category!=='MOBILITY'&&LOWER.has(e.group)&&e.sets>0).length;
         if(result.structure==='FULL_BODY'&&(distinctUpper<2||distinctLower<2)){
             result.reasons.push('Poca diversidad entre tren superior e inferior');
             return result;

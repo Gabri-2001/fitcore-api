@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(37, version);
+        assertEquals(38, version);
     }
 
     @Autowired
@@ -68,6 +68,26 @@ class FlywayPostgresIntegrationTest {
         assertEquals(1, found.getPrimaryExercises().size());
         assertEquals(12, found.getPrimaryExercises().getFirst().getPrescription().getTargetMax());
         assertEquals(2, jdbcTemplate.queryForObject("select count(*) from workout_template_exercises where template_id = ?", Integer.class, found.getId()));
+    }
+
+    @Test
+    void seedsFourBasicMobilityVariantsWithoutInventingStrengthActivation() {
+        assertEquals(4, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.exercise_category='MOBILITY' AND v.active AND e.active AND v.is_default
+                  AND e.default_unit='REPETITIONS' AND e.calories_estimation_type='NONE'
+                  AND v.equipment='BODYWEIGHT' AND v.primary_focus='MOBILITY_CONTROL'
+                  AND NOT v.allows_added_weight AND NOT v.requires_caution
+                """, Integer.class));
+        assertEquals("WALL", jdbcTemplate.queryForObject("SELECT required_facility FROM exercise_variants WHERE code='ankleDorsiflexionMobilityBodyweightWall'", String.class));
+        assertEquals(3, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.exercise_category='MOBILITY' AND v.laterality IN ('UNILATERAL','ALTERNATING')
+                """, Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM exercise_muscle_activations a JOIN exercise_variants v ON v.id=a.exercise_variant_id
+                JOIN exercises e ON e.id=v.exercise_id WHERE e.exercise_category='MOBILITY'
+                """, Integer.class));
     }
 
     @Test
@@ -250,7 +270,7 @@ class FlywayPostgresIntegrationTest {
         Integer shoulderCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v
                 JOIN exercises e ON e.id = v.exercise_id
-                WHERE e.main_muscle_group = 'SHOULDERS' AND v.active
+                WHERE e.main_muscle_group = 'SHOULDERS' AND v.active AND e.exercise_category <> 'MOBILITY'
                 """, Integer.class);
         assertEquals(18, shoulderCount);
 
@@ -286,7 +306,7 @@ class FlywayPostgresIntegrationTest {
         Integer shoulderDefaults = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v
                 JOIN exercises e ON e.id = v.exercise_id
-                WHERE e.main_muscle_group = 'SHOULDERS' AND v.active AND v.is_default
+                WHERE e.main_muscle_group = 'SHOULDERS' AND v.active AND e.exercise_category <> 'MOBILITY' AND v.is_default
                 """, Integer.class);
         assertEquals(5, shoulderDefaults);
     }
@@ -368,7 +388,7 @@ class FlywayPostgresIntegrationTest {
                 """, Integer.class);
         Integer glutes = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
-                WHERE e.main_muscle_group='GLUTES' AND v.active
+                WHERE e.main_muscle_group='GLUTES' AND v.active AND e.exercise_category <> 'MOBILITY'
                 """, Integer.class);
         assertEquals(27, quadriceps);
         assertEquals(13, glutes);
@@ -408,7 +428,7 @@ class FlywayPostgresIntegrationTest {
                 """, Integer.class);
         Integer calves = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
-                WHERE e.main_muscle_group='CALVES' AND v.active
+                WHERE e.main_muscle_group='CALVES' AND v.active AND e.exercise_category <> 'MOBILITY'
                 """, Integer.class);
         assertEquals(15, hamstrings);
         assertEquals(11, calves);
@@ -455,12 +475,12 @@ class FlywayPostgresIntegrationTest {
     void seedsCoreByMovementPatternInV26() {
         Integer variants = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
-                WHERE e.main_muscle_group='CORE' AND v.active
+                WHERE e.main_muscle_group='CORE' AND v.active AND e.exercise_category <> 'MOBILITY'
                 """, Integer.class);
         assertEquals(27, variants);
 
         Integer families = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM exercises WHERE main_muscle_group='CORE' AND active
+                SELECT COUNT(*) FROM exercises WHERE main_muscle_group='CORE' AND active AND exercise_category <> 'MOBILITY'
                 """, Integer.class);
         assertEquals(11, families);
 
@@ -471,7 +491,7 @@ class FlywayPostgresIntegrationTest {
 
         Integer missingPrimary = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
-                WHERE e.main_muscle_group='CORE' AND v.active
+                WHERE e.main_muscle_group='CORE' AND v.active AND e.exercise_category <> 'MOBILITY'
                   AND NOT EXISTS (SELECT 1 FROM exercise_muscle_activations a
                                   WHERE a.exercise_variant_id=v.id AND a.role='PRIMARY')
                 """, Integer.class);
@@ -479,7 +499,7 @@ class FlywayPostgresIntegrationTest {
 
         Integer activeDefaults = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
-                WHERE e.main_muscle_group='CORE' AND v.active AND v.is_default
+                WHERE e.main_muscle_group='CORE' AND v.active AND e.exercise_category <> 'MOBILITY' AND v.is_default
                 """, Integer.class);
         assertEquals(11, activeDefaults);
 
@@ -649,9 +669,9 @@ class FlywayPostgresIntegrationTest {
             SELECT COUNT(*) FROM exercise_variants WHERE equipment='BODYWEIGHT'
             AND required_facility='WALL'""",Integer.class);
         // V34 adds two bench-supported Copenhagen variations and one floor adduction.
-        assertEquals(53,all);
-        assertEquals(29,noEquipment);
-        assertEquals(3,wall);
+        assertEquals(57,all);
+        assertEquals(33,noEquipment);
+        assertEquals(4,wall);
         Integer facilityViolations = jdbcTemplate.queryForObject("""
             SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
             WHERE e.code IN ('pullUp','dip','scapularPullUp','deadHang')

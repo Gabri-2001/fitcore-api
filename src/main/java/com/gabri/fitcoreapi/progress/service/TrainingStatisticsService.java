@@ -136,6 +136,8 @@ public class TrainingStatisticsService {
     }
 
     private List<MuscleDistributionResponse> muscleDistribution(List<ExerciseSetLog> logs) {
+        logs = logs.stream().filter(log -> log.getWorkoutSessionExercise().getExerciseVariant()
+                .getExercise().getExerciseCategory() != com.gabri.fitcoreapi.exercise.domain.ExerciseCategory.MOBILITY).toList();
         if (logs.isEmpty()) return List.of();
         List<Long> variantIds = logs.stream()
                 .map(log -> log.getWorkoutSessionExercise().getExerciseVariant().getId())
