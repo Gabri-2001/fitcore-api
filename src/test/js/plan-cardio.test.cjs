@@ -115,3 +115,46 @@ test('distance units round-trip without silent rounding or default 0.01 m',()=>{
  assert.equal(cardio.distanceLabel(500),'500 m');
  assert.equal(cardio.distanceLabel(null),'Sin objetivo');
 });
+
+test('adaptive sections start with exercises except explicitly selected cardio days',()=>{
+ assert.deepEqual(cardio.sectionsForDay({dayType:'PUSH',dayTypeManual:true,exercises:[],cardioBlocks:[]}),{exercise:true,cardio:false,cardioOnly:false});
+ assert.deepEqual(cardio.sectionsForDay({dayType:'FULL_BODY',dayTypeManual:false,exercises:[],cardioBlocks:[]}),{exercise:true,cardio:false,cardioOnly:false});
+ assert.deepEqual(cardio.sectionsForDay({dayType:'CARDIO',dayTypeManual:true,exercises:[],cardioBlocks:[]}),{exercise:false,cardio:true,cardioOnly:true});
+ assert.deepEqual(cardio.sectionsForDay({dayType:'CARDIO',dayTypeManual:false,exercises:[],cardioBlocks:[]}),{exercise:true,cardio:false,cardioOnly:false});
+});
+test('sections follow actual additions/removals, retain saved activities and are isolated per day',()=>{
+ const push={dayType:'PUSH',dayTypeManual:true,exercises:[exercise()],cardioBlocks:[]};
+ const running={dayType:'CARDIO',dayTypeManual:true,exercises:[],cardioBlocks:[]};
+ assert.equal(cardio.sectionsForDay(push).cardio,false);
+ cardio.append(push,'cardio',block());
+ assert.deepEqual(cardio.sectionsForDay(push),{exercise:true,cardio:true,cardioOnly:false});
+ assert.equal(cardio.sectionsForDay(running).exercise,false);
+ cardio.append(running,'exercise',exercise());
+ assert.deepEqual(cardio.sectionsForDay(running),{exercise:true,cardio:true,cardioOnly:false});
+ cardio.remove(running,'exercise',0);
+ assert.equal(cardio.sectionsForDay(running).exercise,false);
+ cardio.remove(push,'cardio',0);
+ assert.equal(cardio.sectionsForDay(push).cardio,false);
+ assert.equal(cardio.sectionsForDay(running).cardio,true);
+ const automatic={dayType:'FULL_BODY',dayTypeManual:false,exercises:[],cardioBlocks:[block()]};
+ assert.deepEqual(cardio.sectionsForDay(automatic),{exercise:false,cardio:true,cardioOnly:true});
+ const saved={dayType:'CARDIO',dayTypeManual:true,exercises:[exercise()],cardioBlocks:[block()]};
+ assert.deepEqual(cardio.sectionsForDay(saved),{exercise:true,cardio:true,cardioOnly:false});
+});
+test('header exposes both add actions in the requested order; sections and muscle summary are conditional',()=>{
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+ const renderer=app.slice(app.indexOf('function renderPlanDays()'),app.indexOf('let planDragState'));
+ const header=renderer.slice(renderer.indexOf('<header class="plan-day-editor-head">'),renderer.indexOf('</header>'));
+ assert.ok(header.includes('data-configure-plan-day')&&header.includes('data-add-plan-cardio')&&header.includes('data-add-plan-exercise'));
+ assert.ok(header.indexOf('data-configure-plan-day')<header.indexOf('data-add-plan-cardio'));
+ assert.ok(header.indexOf('data-add-plan-cardio')<header.indexOf('data-add-plan-exercise'));
+ assert.equal((renderer.match(/data-add-plan-cardio/g)||[]).length,1);
+ assert.match(renderer,/FitCorePlanCardio\.sectionsForDay\(day\)/);
+ assert.ok(renderer.includes('${sections.exercise?`<div class="plan-exercise-table">'));
+ assert.ok(renderer.includes('${sections.cardio?`<section class="plan-cardio-section'));
+ assert.match(renderer,/if\(sections\.exercise\)void renderPlanMusclePreview\(\)/);
+ assert.match(css,/\.plan-day-muscle-area\[hidden\]/);
+ const add=app.slice(app.indexOf('function savePlanCardio('),app.indexOf('async function removePlanCardio('));
+ assert.match(add,/FitCorePlanCardio\.append\(draft\.day,'cardio',saved\)/);
+ assert.match(add,/renderPlanMode\(\)/);
+});

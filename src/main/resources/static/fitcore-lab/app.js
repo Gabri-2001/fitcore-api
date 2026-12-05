@@ -771,6 +771,8 @@ function renderPlanDays() {
     const dayIndex=state.selectedPlanDayIndex;
     const day=state.planDays[dayIndex];
 
+    // Keep populated sections visible and avoid unnecessary empty panels.
+    const sections=FitCorePlanCardio.sectionsForDay(day);
     // Conservar las filas, steppers, identificadores, menús y puntos de
     // delegación de eventos existentes: solo cambia la composición visual.
     container.innerHTML=`
@@ -788,12 +790,15 @@ function renderPlanDays() {
                         <button type="button" class="button button-secondary" data-configure-plan-day>
                             ⚙ Configurar día
                         </button>
-                        <button type="button" class="button button-primary" data-add-plan-exercise>
+                        <button type="button" class="button ${sections.cardioOnly?'button-primary':'button-secondary'}" data-add-plan-cardio aria-haspopup="dialog" aria-controls="plan-cardio-dialog" ${day.dayType==='REST'&&day.dayTypeManual!==false?'disabled':''}>
+                            <span class="plan-cardio-button-icon">${planDayIcon('CARDIO')}</span><span>Añadir cardio</span>
+                        </button>
+                        <button type="button" class="button ${sections.cardioOnly?'button-secondary':'button-primary'}" data-add-plan-exercise>
                             ＋ Añadir ejercicio
                         </button>
                     </div>
                 </header>
-                <div class="plan-exercise-table">
+                ${sections.exercise?`<div class="plan-exercise-table">
                     <div class="plan-exercise-columns" aria-hidden="true">
                         <span>Ejercicio</span><span>Series</span>
                         <span>Reps / Objetivo</span><span>Descanso</span><span>Acciones</span>
@@ -801,12 +806,11 @@ function renderPlanDays() {
                     <div class="day-exercises" data-plan-section="exercise">${day.exercises.length
                         ? day.exercises.map((exercise,index)=>exerciseEditor(exercise,index,index)).join('')
                         : '<div class="plan-day-no-exercises"><strong>Aún no hay ejercicios en este día</strong><span>Añade ejercicios si quieres planificar fuerza o movilidad.</span></div>'}</div>
-                </div>
-                <section class="plan-cardio-section" aria-label="Actividades cardiovasculares">
-                    <header class="plan-cardio-section-heading"><div class="plan-cardio-section-title"><span class="plan-cardio-icon">${planDayIcon('CARDIO')}</span><div><h4>Cardio y resistencia</h4><small>${day.cardioBlocks?.length||0} actividades · Cardio complementario</small></div></div>
-                        <button type="button" class="button button-secondary" data-add-plan-cardio ${day.dayType==='REST'&&day.dayTypeManual!==false?'disabled':''}>＋ Añadir cardio</button></header>
+                </div>`:''}
+                ${sections.cardio?`<section class="plan-cardio-section${sections.cardioOnly?' is-cardio-only':''}" aria-label="Actividades cardiovasculares">
+                    <header class="plan-cardio-section-heading"><div class="plan-cardio-section-title"><span class="plan-cardio-icon">${planDayIcon('CARDIO')}</span><div><h4>Cardio y resistencia</h4><small>${day.cardioBlocks?.length||0} ${day.cardioBlocks?.length===1?'actividad':'actividades'} · ${sections.cardioOnly?'Actividad principal':'Cardio planificado'}</small></div></div></header>
                     ${day.cardioBlocks?.length?`<div class="plan-cardio-table"><div class="plan-cardio-columns" aria-hidden="true"><span>Actividad</span><span>Duración</span><span>Distancia</span><span>Intensidad</span><span>Acciones</span></div><div class="plan-cardio-rows" data-plan-section="cardio">${day.cardioBlocks.map((block,index)=>cardioEditor(block,index,index)).join('')}</div></div>`:'<div class="plan-cardio-empty">Sin cardio planificado. Añade una actividad si lo necesitas.</div>'}
-                </section>
+                </section>`:''}
             </article>
 
             <aside class="plan-session-summary" aria-labelledby="plan-session-summary-title">
@@ -815,7 +819,7 @@ function renderPlanDays() {
                     <h3 id="plan-session-summary-title">Resumen de la sesión</h3>
                 </header>
                 <div id="plan-day-classification" class="plan-day-classification" aria-live="polite"></div>
-                <div class="plan-day-muscle-area">
+                <div class="plan-day-muscle-area" ${sections.cardioOnly?'hidden':''}>
                     <button type="button" class="plan-day-muscle-button" id="plan-day-muscle-open"
                             aria-label="Ampliar análisis muscular del día"
                             aria-haspopup="dialog" aria-controls="plan-muscle-dialog">
@@ -830,12 +834,12 @@ function renderPlanDays() {
                     </button>
                 </div>
 
-                <div class="plan-session-metrics" aria-label="Estadísticas planificadas" aria-live="polite">
-                    <div class="plan-session-metric">
+                <div class="plan-session-metrics${sections.cardioOnly?' is-cardio-only':''}" aria-label="Estadísticas planificadas" aria-live="polite">
+                    <div class="plan-session-metric" ${sections.cardioOnly?'hidden':''}>
                         <strong id="plan-session-exercise-count">0</strong>
                         <span>Ejercicios</span>
                     </div>
-                    <div class="plan-session-metric">
+                    <div class="plan-session-metric" ${sections.cardioOnly?'hidden':''}>
                         <strong id="plan-session-series-count">0</strong>
                         <span>Series</span>
                     </div>
@@ -854,7 +858,7 @@ function renderPlanDays() {
     refreshPlanSessionSummary();
     updatePlanClassificationVisuals();
     void refreshPlanDayClassification(dayIndex);
-    void renderPlanMusclePreview();
+    if(sections.exercise)void renderPlanMusclePreview();
 }
 
 /* =============================================

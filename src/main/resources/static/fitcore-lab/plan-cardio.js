@@ -124,7 +124,20 @@
         const unit=meters>=1000?'km':'m';
         return distanceFromMeters(meters,unit).toLocaleString('es-ES',{maximumFractionDigits:unit==='km'?5:2})+' '+unit;
     }
-    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions,reorderSection,moveSection,placeCardio,distanceToMeters,distanceFromMeters,distanceLabel});
+    // Visibility is derived from the selected day, never a global panel toggle.
+    // A manually selected CARDIO day starts with the cardio section even when empty.
+    // Automatically classified days with only cardio activities use the same layout.
+    // Populated sections always remain visible, regardless of classification.
+    function sectionsForDay(day){
+        const hasExercises=!!day?.exercises?.length,hasCardio=!!day?.cardioBlocks?.length;
+        const cardioDay=day?.dayTypeManual===false
+            ? !hasExercises&&hasCardio
+            : day?.dayType==='CARDIO';
+        const exercise=!cardioDay||hasExercises;
+        const cardio=cardioDay||hasCardio;
+        return {exercise,cardio,cardioOnly:cardio&&!exercise};
+    }
+    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions,reorderSection,moveSection,placeCardio,distanceToMeters,distanceFromMeters,distanceLabel,sectionsForDay});
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     root.FitCorePlanCardio=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

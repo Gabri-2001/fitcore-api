@@ -4660,7 +4660,13 @@ body.resting .toast-region { bottom: 190px; }
 .plan-cardio-section-title {display:flex;align-items:center;gap:10px;min-width:0;}
 .plan-cardio-section-title h4 {margin:0;font-size:15px;color:var(--ink);}
 .plan-cardio-section-title small {font-size:11px;color:var(--muted);}
-.plan-cardio-section-heading [data-add-plan-cardio] {display:inline-flex;align-items:center;gap:7px;white-space:nowrap;}
+#view-plans .plan-day-controls [data-add-plan-cardio] {display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;}
+.plan-cardio-button-icon {display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;width:18px;height:18px;}
+.plan-cardio-button-icon svg {display:block;width:18px;height:18px;}
+#view-plans .plan-cardio-section.is-cardio-only {border-top:0;}
+#view-plans .plan-day-muscle-area[hidden],#view-plans .plan-session-metric[hidden] {display:none!important;}
+#view-plans .plan-session-metrics.is-cardio-only {grid-template-columns:minmax(0,1fr);}
+#view-plans .plan-session-metrics.is-cardio-only .plan-session-metric {border:0;}
 .plan-cardio-table {overflow-x:auto;}
 #view-plans .plan-cardio-columns,#view-plans .plan-cardio-editor {
     display:grid;grid-template-columns:minmax(180px,1fr) 108px 96px 100px 46px;align-items:center;
