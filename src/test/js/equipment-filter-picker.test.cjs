@@ -5,22 +5,24 @@ const fs=require('node:fs');
 const path=require('node:path');
 const dir=path.resolve(__dirname,'../../main/resources/static/fitcore-lab');
 const icons=require(path.join(dir,'equipment-picker-icons.js'));
+const muscleIcons=require(path.join(dir,'muscle-picker-icons.js'));
 const app=fs.readFileSync(path.join(dir,'app.js'),'utf8');
 const html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
 const css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 
-test('only the first three equipment codes are illustrated; placeholders are explicit',()=>{
+test('the first six equipment codes have premium illustrations; others remain explicit placeholders',()=>{
  const expected=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED',
  'MACHINE_PLATE_LOADED','SMITH_MACHINE','BODYWEIGHT','TRAP_BAR','KETTLEBELL',
  'WEIGHT_PLATE','BENCH','BAND','MEDICINE_BALL','AB_WHEEL','WRIST_ROLLER','NONE'];
  assert.deepEqual([...icons.EQUIPMENT],expected);
- assert.deepEqual(Object.keys(icons.IMAGES),['BARBELL','DUMBBELL','EZ_BAR']);
+ const illustrated=['BARBELL','DUMBBELL','EZ_BAR','CABLE','MACHINE_SELECTORISED','MACHINE_PLATE_LOADED'];
+ assert.deepEqual(Object.keys(icons.IMAGES),illustrated);
  for(const code of expected){
   const svg=icons.icon(code);
   assert.match(svg,/^<svg /);
   assert.match(svg,/aria-hidden="true"/);
   assert.match(svg,/viewBox="0 0 64 64"/);
-  if(['BARBELL','DUMBBELL','EZ_BAR'].includes(code)){
+  if(illustrated.includes(code)){
    assert.match(svg,/ei-premium/);
    assert.match(svg,/preserveAspectRatio="xMidYMid meet"/);
   }else{
@@ -28,13 +30,17 @@ test('only the first three equipment codes are illustrated; placeholders are exp
    assert.doesNotMatch(svg,/<image/);
   }
  }
- assert.match(icons.icon(''),/ei-placeholder/);
+ assert.match(icons.icon(''),/ei-premium/);
  assert.throws(()=>icons.icon('OTHER'),RangeError);
  assert.throws(()=>icons.icon('BARBELL',{className:'bad" onload="x"'}),TypeError);
 });
 
 test('each approved equipment illustration is a 360 square independent compressed WebP',()=>{
- for(const [code,slug] of [['BARBELL','barbell'],['DUMBBELL','dumbbell'],['EZ_BAR','ez-bar']]){
+ for(const [code,slug] of [
+  ['BARBELL','barbell'],['DUMBBELL','dumbbell'],['EZ_BAR','ez-bar'],
+  ['CABLE','cable'],['MACHINE_SELECTORISED','machine-selectorised'],
+  ['MACHINE_PLATE_LOADED','machine-plate-loaded']
+ ]){
   const name='equipment-icon-'+slug+'.svg';
   assert.ok(icons.icon(code).includes('./'+name+'?v=1'));
   const svg=fs.readFileSync(path.join(dir,name),'utf8');
@@ -51,6 +57,21 @@ test('each approved equipment illustration is a 360 square independent compresse
   assert.ok((bytes[20]&0x10)!==0,'transparent outside the mint circle');
   assert.doesNotMatch(svg,/<clipPath|<mask|<image[^>]*href="https?:\/\//);
  }
+});
+
+test('all equipment reuses the all-muscles original asset, without copying it',()=>{
+ const extractUrl=svg=>{
+  const match=svg.match(/<image href="([^"]+)"/);
+  assert.ok(match,'icon must reference an illustration');
+  return match[1];
+ };
+ const equipmentUrl=extractUrl(icons.icon(''));
+ const muscleUrl=extractUrl(muscleIcons.icon(''));
+ assert.equal(equipmentUrl,muscleUrl);
+ assert.equal(icons.ALL_EQUIPMENT_ICON,muscleUrl);
+ assert.equal(equipmentUrl,'./muscle-icon-all.svg?v=2');
+ assert.equal(fs.existsSync(path.join(dir,'equipment-icon-all.svg')),false,'no duplicate file is needed');
+ assert.equal(fs.existsSync(path.join(dir,'muscle-icon-all.svg')),true);
 });
 
 test('equipment list stays synchronized with the original search filter',()=>{
