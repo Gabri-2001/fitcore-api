@@ -39,7 +39,35 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(36, version);
+        assertEquals(37, version);
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.repository.WorkoutDayTemplateRepository templateRepository;
+
+    @Autowired
+    com.gabri.fitcoreapi.exercise.repository.ExerciseVariantRepository variantRepository;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsVersionedTemplateWithIndependentOptions() {
+        var template = new com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate(
+                "test-push", 1, "Test push",
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.PUSH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                null, "integration test");
+        var prescription = new com.gabri.fitcoreapi.workout.domain.TrainingPrescription(
+                2, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.Unit.REPETITIONS,
+                8, 12, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL,
+                3, 4, 150);
+        template.addOption(1, 1, variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow(), prescription, null, null);
+        template.addOption(1, 2, variantRepository.findByCodeAndActiveTrue("chestPressMachineNeutralMediumGrip").orElseThrow(), prescription, null, null);
+        templateRepository.saveAndFlush(template);
+        var found = templateRepository.findByCodeAndVersion("test-push", 1).orElseThrow();
+        assertEquals(2, found.getExercises().size());
+        assertEquals(1, found.getPrimaryExercises().size());
+        assertEquals(12, found.getPrimaryExercises().getFirst().getPrescription().getTargetMax());
+        assertEquals(2, jdbcTemplate.queryForObject("select count(*) from workout_template_exercises where template_id = ?", Integer.class, found.getId()));
     }
 
     @Test
