@@ -32,13 +32,14 @@
                 continue;
             }
             quantified++;
+            const factor=e.countingMode==='PER_SIDE'?2:1;
             if(timed) {
-                low+=sets*target;
-                high+=sets*upper;
+                low+=sets*target*factor;
+                high+=sets*upper*factor;
             } else {
                 // Broad cadence estimate: 2–4 seconds per repetition.
-                low+=sets*target*2;
-                high+=sets*upper*4;
+                low+=sets*target*2*factor;
+                high+=sets*upper*4*factor;
             }
             // No need to rest after the last set of an exercise.
             const pauses=Math.max(0,sets-1);

@@ -57,3 +57,11 @@ test('UI only fetches per-variant completed history',()=>{
  assert.match(app,/FitCoreProgressUI\.chartData/);
  assert.match(app,/FitCoreProgressUI\.available/);
 });
+
+test('total and per-side records are not combined in the same progress series',()=>{
+ const history=[{date:'2026-01-01',reps:20,loadMode:'EXTERNAL_LOAD'},
+ {date:'2026-01-02',reps:10,loadMode:'EXTERNAL_LOAD',countingMode:'PER_SIDE'}];
+ const api=require('../../main/resources/static/fitcore-lab/exercise-progress-ui.js');
+ assert.deepEqual(api.chartData(history,'repsExternal').points.map(p=>p.value),[20]);
+ assert.deepEqual(api.chartData(history,'repsExternalPerSide').points.map(p=>p.value),[10]);
+});

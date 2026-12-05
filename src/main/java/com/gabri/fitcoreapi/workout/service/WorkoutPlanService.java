@@ -236,6 +236,7 @@ public class WorkoutPlanService {
                     exercise.configureTargetExtensions(exerciseRequest.getRepsMax(),
                             exerciseRequest.getTargetDurationMaxSeconds(),
                             exerciseRequest.getTargetRirMin(), exerciseRequest.getTargetRirMax());
+                    exercise.configureCountingMode(exerciseRequest.getCountingMode());
                 } catch (IllegalArgumentException ex) {
                     throw new BusinessRuleException(ex.getMessage());
                 }

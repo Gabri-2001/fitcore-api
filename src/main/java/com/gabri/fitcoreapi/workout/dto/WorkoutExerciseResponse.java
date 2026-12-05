@@ -20,7 +20,8 @@ public record WorkoutExerciseResponse(
         Integer repsMax,
         Integer targetDurationMaxSeconds,
         Integer targetRirMin,
-        Integer targetRirMax
+        Integer targetRirMax,
+        com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode
 ) {
     public static WorkoutExerciseResponse from(WorkoutExercise value) {
         ExerciseVariant variant = value.getExerciseVariant();
@@ -30,7 +31,7 @@ public record WorkoutExerciseResponse(
                 variant.getCode(), variant.getName(), variant.getExercise().getCode(), variant.getImageUrl(),
                 variant.getThumbnailUrl(), variant.getImageAltText(),
                 value.getRepsMax(), value.getTargetDurationMaxSeconds(),
-                value.getTargetRirMin(), value.getTargetRirMax()
+                value.getTargetRirMin(), value.getTargetRirMax(), value.getCountingMode()
         );
     }
 }

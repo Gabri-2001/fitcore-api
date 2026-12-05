@@ -37,12 +37,13 @@ public record PreviousExercisePerformanceResponse(
             BigDecimal distanceMeters,
             BigDecimal addedWeightKg,
             BigDecimal assistanceWeightKg,
-            String loadMode
+            String loadMode,
+            com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode
     ) {
         private static PreviousSetResponse from(ExerciseSetLog set) {
             return new PreviousSetResponse(set.getSetNumber(), set.getWeight(), set.getReps(),
                     set.getRpe(), set.getDurationSeconds(), set.getDistanceMeters(),
-                    set.getAddedWeightKg(), set.getAssistanceWeightKg(), set.getLoadMode());
+                    set.getAddedWeightKg(), set.getAssistanceWeightKg(), set.getLoadMode(), set.getCountingMode());
         }
     }
 }

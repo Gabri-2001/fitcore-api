@@ -1373,6 +1373,10 @@ function openPlanTargetsDialog(dayIndex,exerciseIndex){
         input.value=value==null?'':timed?FitCoreDurationInput.format(value):String(value);
         input.setCustomValidity('');
     }
+    const variant=state.variants.find(v=>v.code===exercise.exerciseVariantCode);
+    const supports=FitCorePlanTargets.supportsPerSide(variant)&&exercise.targetDistanceMeters==null;
+    $('plan-targets-counting-fields').hidden=!supports;
+    $('plan-targets-counting-mode').value=supports?(exercise.countingMode??'TOTAL'):'TOTAL';
     $('plan-targets-rir-fields').hidden=timed;
     $('plan-targets-rir-min').disabled=timed;
     $('plan-targets-rir-max').disabled=timed;
@@ -1395,8 +1399,9 @@ function savePlanTargets(event){
     const low=read('plan-targets-min'),high=read('plan-targets-max');
     const proposed={...exercise,reps:timed?null:low,targetDurationSeconds:timed?low:null,
         repsMax:timed?null:high,targetDurationMaxSeconds:timed?high:null,
+        countingMode:$('plan-targets-counting-mode').value,
         targetRirMin:timed?null:read('plan-targets-rir-min'),targetRirMax:timed?null:read('plan-targets-rir-max')};
-    if(!FitCorePlanTargets.valid(proposed,timed)){
+    if(!FitCorePlanTargets.valid(proposed,timed)|| (proposed.countingMode==='PER_SIDE'&&!FitCorePlanTargets.supportsPerSide(state.variants.find(v=>v.code===exercise.exerciseVariantCode)))){
         $('plan-targets-error').textContent='Revisa el rango: el máximo debe ser igual o mayor al mínimo. El RIR requiere dos valores entre 0 y 10.';
         return;
     }
@@ -1717,7 +1722,7 @@ async function savePlan() {
     }
     await Promise.all(state.planDays.map((day,index)=>refreshPlanDayClassification(index,false)));
     const payload = planPayload();
-    if(payload.days.some(d=>d.exercises.some(e=>!FitCorePlanTargets.valid(e,exerciseDefaultUnit(e.exerciseVariantCode)==='SECONDS'))))
+    if(payload.days.some(d=>d.exercises.some(e=>(!FitCorePlanTargets.valid(e,exerciseDefaultUnit(e.exerciseVariantCode)==='SECONDS')||(e.countingMode==='PER_SIDE'&&!FitCorePlanTargets.supportsPerSide(state.variants.find(v=>v.code===e.exerciseVariantCode)))))))
         return toast('Revisa los objetivos de las series: los rangos y el RIR deben ser válidos.',true);
     if (!payload.name || !payload.days.length || payload.days.some(d => !d.name || d.exercises.some(e => !e.exerciseVariantCode || e.sets < 1 ||
                 (exerciseDefaultUnit(e.exerciseVariantCode)==='SECONDS'
@@ -2668,6 +2673,7 @@ async function addSessionExercise() {
 
             FitCorePlanTargets.switchUnit(exercise,exerciseDefaultUnit(exercise.exerciseVariantCode)==='SECONDS',
                 exerciseDefaultUnit(selectedVariant.code)==='SECONDS');
+            FitCorePlanTargets.normalizeVariant(exercise,selectedVariant);
             exercise.exerciseVariantCode = selectedVariant.code;
 
             $('exercise-picker-dialog').close();
@@ -3853,6 +3859,7 @@ function savePlanAdvancedConfig(event) {
         return toast('No se ha podido resolver una configuración válida.', true);
     }
 
+    FitCorePlanTargets.normalizeVariant(planExercise,selectedVariant);
     planExercise.exerciseVariantCode = selectedVariant.code;
     state.selectedPlanDayIndex = draft.dayIndex;
     closePlanAdvancedConfig();
@@ -4036,10 +4043,11 @@ function renderSession() {
         const suggestedWeight = lastSet?.weight ?? firstSuggestion?.weight ?? '';
         const suggestedReps = lastSet?.reps ?? firstSuggestion?.reps ?? '';
         const suggestedRir = '';
+        const perSide=exercise.countingMode==='PER_SIDE';
         const plannedLabel=FitCorePlanTargets.label({
             reps:exercise.plannedReps,repsMax:exercise.plannedRepsMax,
             targetDurationSeconds:exercise.plannedDurationSeconds,targetDurationMaxSeconds:exercise.plannedDurationMaxSeconds,
-            targetRirMin:exercise.plannedRirMin,targetRirMax:exercise.plannedRirMax
+            targetRirMin:exercise.plannedRirMin,targetRirMax:exercise.plannedRirMax,countingMode:exercise.countingMode
         },durationBased,FitCoreDurationInput.format);
         const setRows = sets.map(set => {
             const prior = previousByNumber.get(set.setNumber);
@@ -4061,12 +4069,13 @@ function renderSession() {
         return `<article class="session-card" data-session-exercise="${exercise.id}" data-exercise-name="${escapeHtml(exerciseName)}">
             <div class="session-card-head"><div class="session-exercise-identity">${base ? exerciseThumb(base, 'session-exercise-thumb') : '<span class="session-exercise-thumb thumb-placeholder">FC</span>'}<div><div class="session-title-line"><h3>${escapeHtml(exerciseName)}</h3><span class="status-pill" data-state="${completed?'COMPLETED':''}">${completed?'Completado':'En curso'}</span></div><div class="configuration-chips">${chips.map(chip => `<span>${escapeHtml(chip)}</span>`).join('')}</div><small>${escapeHtml(variant?.name || variantName(exercise.exerciseVariantCode))}</small></div></div><button class="icon-button danger" data-remove-session-exercise aria-label="Quitar ejercicio">×</button></div>
             ${plannedLabel?`<div class="session-planned-target">Objetivo del plan: <strong>${escapeHtml(plannedLabel)}</strong> · Registra los valores realizados.</div>`:''}
+            ${perSide?`<div class="session-planned-target">Por lado: realiza ambos lados con la misma carga y cantidad antes de marcar la serie. Introduce el valor de un solo lado. Si son diferentes, no marques la serie como completada en este modo.</div>`:''}
             <div class="exercise-tools"><button class="rest-setting" data-edit-rest><span>⏱ Descanso</span><strong>${FitCoreRestWheel.label(rest)}</strong><small>Elegir tiempo</small></button><span>Series registradas: <strong>${sets.length}</strong></span><span>Anterior: <strong>${previous.sessionDate ? new Date(`${previous.sessionDate}T00:00:00`).toLocaleDateString('es-ES') : 'Sin registros'}</strong></span></div>
             <div class="set-table-wrap"><table class="set-table"><thead><tr><th>Serie</th><th>Anterior</th>
 
 <th>
     <span class="set-help-label">
-        ${bodyweight ? 'Carga' : 'Peso (kg)'}
+        ${bodyweight ? 'Carga' : 'Peso (kg)'}${perSide?' / lado':''}
         <button type="button"
                 class="set-help-icon"
                 data-training-help="weight"
@@ -4076,7 +4085,7 @@ function renderSession() {
     </span>
 </th>
 
-<th>${durationBased ? 'Tiempo (s)' : 'Reps'}</th>
+<th>${durationBased ? 'Tiempo (s)' : 'Reps'}${perSide?' / lado':''}</th>
 
 <th>
     <span class="set-help-label">
@@ -4288,9 +4297,10 @@ function calculateSessionVolume() {
             const weight=set.weight==null?null:Number(set.weight);
             const seconds=set.durationSeconds==null?null:Number(set.durationSeconds);
             const distance=set.distanceMeters==null?null:Number(set.distanceMeters);
+            const factor=FitCorePlanTargets.multiplier(set.countingMode?set:sessionExercise);
             const validReps=Number.isSafeInteger(reps)&&reps>=0;
-            if(validReps)totalReps+=reps;
-            if(Number.isSafeInteger(seconds)&&seconds>0)totalTimedSeconds+=seconds;
+            if(validReps)totalReps+=reps*factor;
+            if(Number.isSafeInteger(seconds)&&seconds>0)totalTimedSeconds+=seconds*factor;
             if(Number.isFinite(distance)&&distance>0)totalDistanceMeters+=distance;
             if(bodyweightVariant || mode==='BODYWEIGHT'||mode==='WEIGHTED'||mode==='ASSISTED'){
                 bodyweightSets++;
@@ -4298,7 +4308,7 @@ function calculateSessionVolume() {
             }
             // Solo el peso externo real entra en kg × repeticiones.
             if(validReps && Number.isFinite(weight)&&weight>=0) {
-                volumeGrams+=Math.round(weight*1000)*reps;
+                volumeGrams+=Math.round(weight*1000)*reps*factor;
             } else if(validReps && reps>0) {
                 setsWithoutVolume++;
             }

@@ -146,3 +146,13 @@ test('range duration estimates use low and high targets independently',()=>{
  const invalid=summary.summarize([{sets:2,reps:12,repsMax:8,restSeconds:90}]);
  assert.equal(invalid.missingTargets,true);
 });
+
+test('paired sides double execution time, not series or between-set rest',()=>{
+ const result=summary.summarize([{sets:2,reps:10,countingMode:'PER_SIDE',restSeconds:90}],()=> 'REPETITIONS');
+ assert.equal(result.plannedSets,2);
+ assert.equal(result.lowerSeconds,170);
+ assert.equal(result.upperSeconds,250);
+ const timed=summary.summarize([{sets:2,targetDurationSeconds:30,countingMode:'PER_SIDE',restSeconds:60}],()=> 'SECONDS');
+ assert.equal(timed.lowerSeconds,180);
+ assert.equal(timed.upperSeconds,180);
+});

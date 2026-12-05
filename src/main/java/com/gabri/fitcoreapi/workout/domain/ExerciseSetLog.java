@@ -71,6 +71,19 @@ public class ExerciseSetLog extends BaseEntity {
         this.completed = completed;
         this.notes = notes;
     }
+    /** PER_SIDE records the same quantity and load on BOTH sides of one paired set. */
+    public TrainingPrescription.CountingMode getCountingMode() {
+        return workoutSessionExercise != null &&
+                workoutSessionExercise.getCountingMode() == TrainingPrescription.CountingMode.PER_SIDE
+                ? TrainingPrescription.CountingMode.PER_SIDE : TrainingPrescription.CountingMode.TOTAL;
+    }
+    public long totalRepetitions() {
+        return reps == null ? 0 : (long) reps * (getCountingMode() == TrainingPrescription.CountingMode.PER_SIDE ? 2 : 1);
+    }
+    public long totalWorkSeconds() {
+        return durationSeconds == null ? 0 : (long) durationSeconds * (getCountingMode() == TrainingPrescription.CountingMode.PER_SIDE ? 2 : 1);
+    }
+
     public BigDecimal estimatedOneRepMax() {
         // Epley must not use only the extra weight of bodyweight movements.
         if (!completed || !"EXTERNAL_LOAD".equals(loadMode) ||

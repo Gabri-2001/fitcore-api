@@ -37,6 +37,11 @@ public class WorkoutSessionExercise extends BaseEntity {
     @Column(name = "rest_seconds", nullable = false)
     private Integer restSeconds;
 
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "counting_mode", length = 24, nullable = false)
+    private TrainingPrescription.CountingMode countingMode = TrainingPrescription.CountingMode.TOTAL;
+    public TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
+
     @Column(name = "performed_sets")
     private Integer performedSets;
 
@@ -74,6 +79,8 @@ public class WorkoutSessionExercise extends BaseEntity {
             String notes
     ) {
         this.workoutExercise = workoutExercise;
+        if (workoutExercise != null && workoutExercise.getCountingMode() != null)
+            this.countingMode = workoutExercise.getCountingMode();
         this.exerciseVariant = exerciseVariant;
         this.restSeconds = restSeconds == null ? 90 : restSeconds;
         this.completed = completed;
@@ -179,8 +186,8 @@ public class WorkoutSessionExercise extends BaseEntity {
         List<ExerciseSetLog> completedLogs = setLogs.stream().filter(ExerciseSetLog::isCompleted).toList();
         performedSets = completedLogs.size();
         boolean hasReps = completedLogs.stream().anyMatch(log -> log.getReps() != null);
-        performedReps = hasReps ? completedLogs.stream().map(ExerciseSetLog::getReps)
-                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).sum() : null;
+        performedReps = hasReps ? completedLogs.stream().filter(log -> log.getReps() != null)
+                .mapToInt(log -> Math.toIntExact(log.totalRepetitions())).sum() : null;
         // Do not show historical bodyweight kg (or lastre) as external load.
         performedWeightKg = completedLogs.stream()
                 .filter(log -> "EXTERNAL_LOAD".equals(log.getLoadMode())

@@ -1168,6 +1168,13 @@
                 <label><span id="plan-targets-min-label">Repeticiones mínimas</span><input id="plan-targets-min" required></label>
                 <label><span id="plan-targets-max-label">Repeticiones máximas (opcional)</span><input id="plan-targets-max"></label>
             </div>
+            <div id="plan-targets-counting-fields" class="plan-targets-rir" hidden>
+                <label>Modo de conteo<select id="plan-targets-counting-mode">
+                    <option value="TOTAL">Total de la serie</option>
+                    <option value="PER_SIDE">Por lado (izquierdo y derecho)</option>
+                </select></label>
+                <p>Por lado: misma cantidad y carga en cada lado, realizados de forma consecutiva o alterna. Una serie incluye ambos lados.</p>
+            </div>
             <div id="plan-targets-rir-fields" class="plan-targets-rir">
                 <p><strong>RIR objetivo (opcional)</strong> · Repeticiones que se recomienda dejar en reserva, no el esfuerzo realmente registrado.</p>
                 <div class="plan-targets-fields">

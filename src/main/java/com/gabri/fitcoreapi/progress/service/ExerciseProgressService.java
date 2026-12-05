@@ -78,7 +78,7 @@ public class ExerciseProgressService {
                 log.getReps(), volume(log),
                 rounded(log.estimatedOneRepMax()), log.getDurationSeconds(),
                 log.getDistanceMeters(), log.getAddedWeightKg(), log.getAssistanceWeightKg(),
-                log.getLoadMode()))
+                log.getLoadMode(), log.getCountingMode()))
                 .sorted(Comparator.comparing(ExerciseProgressResponse.ProgressPoint::date))
                 .toList();
         return new ExerciseProgressResponse(code, maxWeight, maxReps,

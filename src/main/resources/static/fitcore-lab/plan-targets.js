@@ -3,12 +3,18 @@
     'use strict';
     function extensions(e){
         return {repsMax:e.repsMax??null,targetDurationMaxSeconds:e.targetDurationMaxSeconds??null,
-            targetRirMin:e.targetRirMin??null,targetRirMax:e.targetRirMax??null};
+            targetRirMin:e.targetRirMin??null,targetRirMax:e.targetRirMax??null,countingMode:e.countingMode??'TOTAL'};
+    }
+    const supportsPerSide=variant=>['UNILATERAL','ALTERNATING','ISO_LATERAL'].includes(variant?.laterality);
+    const multiplier=e=>e?.countingMode==='PER_SIDE'?2:1;
+    function normalizeVariant(e,variant){
+        if(!supportsPerSide(variant)||e.targetDistanceMeters!=null)e.countingMode='TOTAL';
     }
     const positive=v=>Number.isSafeInteger(v)&&v>0;
     function valid(e,timed){
         const x=extensions(e);
         const low=timed?e.targetDurationSeconds:e.reps;
+        if(!['TOTAL','PER_SIDE'].includes(x.countingMode)||(x.countingMode==='PER_SIDE'&&e.targetDistanceMeters!=null))return false;
         if(!positive(low)|| (timed&&low>359999))return false;
         if(timed){
             if(x.repsMax!==null||x.targetRirMin!==null||x.targetRirMax!==null)return false;
@@ -27,20 +33,20 @@
         const high=timed?x.targetDurationMaxSeconds:x.repsMax;
         if(!positive(low))return '';
         if(!valid(e,timed))return 'Revisar objetivos';
-        if(high===null&&x.targetRirMin===null)return '';
+        if(high===null&&x.targetRirMin===null&&x.countingMode!=='PER_SIDE')return '';
         const format=timed?formatTime:String;
         const range=format(low)+(high!==null&&high!==low?'–'+format(high):'');
         const effort=x.targetRirMin===null?'':' · RIR '+x.targetRirMin+
             (x.targetRirMin!==x.targetRirMax?'–'+x.targetRirMax:'');
-        return range+(timed?'':' reps')+effort;
+        return range+(timed?'':' reps')+(x.countingMode==='PER_SIDE'?' por lado':'')+effort;
     }
     function switchUnit(e,wasTimed,isTimed){
         if(wasTimed===isTimed)return;
         Object.assign(e,{reps:isTimed?null:10,targetDurationSeconds:isTimed?45:null,
             targetDistanceMeters:null,repsMax:null,targetDurationMaxSeconds:null,
-            targetRirMin:null,targetRirMax:null});
+            targetRirMin:null,targetRirMax:null,countingMode:'TOTAL'});
     }
-    const api=Object.freeze({extensions,valid,label,switchUnit});
+    const api=Object.freeze({extensions,valid,label,switchUnit,supportsPerSide,normalizeVariant,multiplier});
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     root.FitCorePlanTargets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

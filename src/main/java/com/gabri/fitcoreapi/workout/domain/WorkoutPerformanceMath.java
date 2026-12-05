@@ -20,6 +20,6 @@ public final class WorkoutPerformanceMath {
         if(parent!=null && parent.getExerciseVariant()!=null &&
                 "BODYWEIGHT".equals(parent.getExerciseVariant().getResistanceSource()))
             return BigDecimal.ZERO;
-        return log.getWeight().multiply(BigDecimal.valueOf(log.getReps()));
+        return log.getWeight().multiply(BigDecimal.valueOf(log.totalRepetitions()));
     }
 }

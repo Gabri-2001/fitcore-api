@@ -20,6 +20,7 @@ public record ExerciseProgressResponse(
             LocalDate date, String exerciseVariantCode, BigDecimal weight,
             Integer reps, BigDecimal volume, BigDecimal estimatedOneRepMax,
             Integer durationSeconds, BigDecimal distanceMeters,
-            BigDecimal addedWeightKg, BigDecimal assistanceWeightKg, String loadMode
+            BigDecimal addedWeightKg, BigDecimal assistanceWeightKg, String loadMode,
+            com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode
     ) {}
 }

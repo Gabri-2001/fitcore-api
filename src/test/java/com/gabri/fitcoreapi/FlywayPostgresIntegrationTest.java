@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(41, version);
+        assertEquals(42, version);
     }
 
     @Autowired
@@ -166,6 +166,36 @@ class FlywayPostgresIntegrationTest {
         assertEquals(4,rows.getFirst().getTargetRirMax());
         assertEquals(10,rows.getLast().getReps());
         org.junit.jupiter.api.Assertions.assertNull(rows.getLast().getRepsMax());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void savesPairedSideTargetsAndKeepsLegacyMode() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Side test","v42-side@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan = new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Side test",null,1,true,java.time.LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        var day = new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Core",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.CORE);
+        var variant = variantRepository.findByCodeAndActiveTrue("sidePlankBodyweightKneeBent").orElseThrow();
+        var paired = new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,null,60,1,20,null);
+        paired.configureTargetExtensions(null,30,null,null);
+        paired.configureCountingMode(com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.PER_SIDE);
+        day.addWorkoutExercise(paired);
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,null,60,2,20,null));
+        plan.addWorkoutDay(day);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id = plan.getId();
+        templateEntityManager.clear();
+        var loaded = templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutPlan.class,id);
+        var rows=loaded.getWorkoutDays().getFirst().getWorkoutExercises().stream()
+                .sorted(java.util.Comparator.comparing(com.gabri.fitcoreapi.workout.domain.WorkoutExercise::getExerciseOrder)).toList();
+        assertEquals("PER_SIDE",rows.getFirst().getCountingMode().name());
+        assertEquals("TOTAL",rows.getLast().getCountingMode().name());
+        var sessionExercise=new com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise(rows.getFirst(),rows.getFirst().getExerciseVariant(),60,false,0,0,null,null,null,null);
+        assertEquals("PER_SIDE",sessionExercise.getCountingMode().name());
     }
 
     @Test

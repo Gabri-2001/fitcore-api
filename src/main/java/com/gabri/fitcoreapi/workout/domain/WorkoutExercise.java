@@ -40,6 +40,25 @@ public class WorkoutExercise extends BaseEntity {
     @Column(name = "target_rir_max")
     private Integer targetRirMax;
 
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "counting_mode", length = 24, nullable = false)
+    private TrainingPrescription.CountingMode countingMode = TrainingPrescription.CountingMode.TOTAL;
+    public TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
+
+    public void configureCountingMode(TrainingPrescription.CountingMode mode) {
+        var selected = mode == null ? TrainingPrescription.CountingMode.TOTAL : mode;
+        if (selected == TrainingPrescription.CountingMode.PER_SIDE) {
+            var laterality = exerciseVariant.getLaterality();
+            if (laterality != com.gabri.fitcoreapi.exercise.domain.Laterality.UNILATERAL &&
+                laterality != com.gabri.fitcoreapi.exercise.domain.Laterality.ALTERNATING &&
+                laterality != com.gabri.fitcoreapi.exercise.domain.Laterality.ISO_LATERAL)
+                throw new IllegalArgumentException("La variante no admite objetivos por lado");
+            if (targetDistanceMeters != null)
+                throw new IllegalArgumentException("La distancia por lado no está soportada");
+        }
+        countingMode = selected;
+    }
+
     @Column(name = "rest_seconds")
     private Integer restSeconds;
 
@@ -92,13 +111,14 @@ public class WorkoutExercise extends BaseEntity {
     }
 
     public boolean hasExtendedTargets() {
-        return repsMax != null || targetDurationMaxSeconds != null || targetRirMin != null;
+        return repsMax != null || targetDurationMaxSeconds != null || targetRirMin != null || countingMode == TrainingPrescription.CountingMode.PER_SIDE;
     }
 
     public WorkoutExercise copyPrescription() {
         var copy = new WorkoutExercise(exerciseVariant, sets, reps, restSeconds,
                 exerciseOrder, targetDurationSeconds, targetDistanceMeters);
         copy.configureTargetExtensions(repsMax, targetDurationMaxSeconds, targetRirMin, targetRirMax);
+        copy.configureCountingMode(countingMode);
         return copy;
     }
 
@@ -144,5 +164,6 @@ public class WorkoutExercise extends BaseEntity {
         this.restSeconds = restSeconds;
         // The legacy fixed-target mutator is not a ranged prescription editor.
         configureTargetExtensions(null, null, null, null);
+        countingMode = TrainingPrescription.CountingMode.TOTAL;
     }
 }

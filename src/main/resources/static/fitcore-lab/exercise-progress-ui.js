@@ -1,7 +1,7 @@
 // FitCore: pure, modality-specific progress series. No fake or interpolated values.
 (function(root){
 'use strict';
-const specs=[
+const baseSpecs=[
     {id:'repsBody',label:'Repeticiones · peso corporal',unit:'reps',field:'reps',mode:'BODYWEIGHT'},
     {id:'repsWeighted',label:'Repeticiones · lastradas',unit:'reps',field:'reps',mode:'WEIGHTED'},
     {id:'repsAssisted',label:'Repeticiones · asistidas',unit:'reps',field:'reps',mode:'ASSISTED'},
@@ -14,11 +14,16 @@ const specs=[
     {id:'distance',label:'Distancia',unit:'m',field:'distanceMeters'},
     {id:'volume',label:'Volumen externo (kg × reps)',unit:'kg·reps',field:'volume',mode:'EXTERNAL_LOAD'}
 ];
+const specs=baseSpecs.flatMap(spec=>[
+    {...spec,countingMode:'TOTAL'},
+    {...spec,id:spec.id+'PerSide',label:spec.label+' · por lado',countingMode:'PER_SIDE'}
+]).map(spec=>spec.countingMode==='PER_SIDE'&&spec.field==='volume'?{...spec,label:'Volumen externo total · series por lado'}:spec);
 const numeric=value=>value == null || value === '' ? null :
     Number.isFinite(Number(value)) ? Number(value) : null;
 function points(history,spec) {
     return (history||[]).filter(row=>
-        !spec.mode || (row.loadMode||'EXTERNAL_LOAD')===spec.mode
+        (row.countingMode||'TOTAL')===(spec.countingMode||'TOTAL') &&
+        (!spec.mode || (row.loadMode||'EXTERNAL_LOAD')===spec.mode)
     ).map(row=>({date:row.date,value:numeric(row[spec.field])}))
     .filter(row=>row.value!=null && row.value>=(spec.id==='distance'?0:0));
 }
@@ -26,7 +31,7 @@ function available(history) {
     return specs.filter(spec=>{
         const valid=points(history,spec);
         return valid.some(point=>point.value>0) ||
-            ['repsBody','repsAssisted','repsWeighted','repsExternal','seconds'].includes(spec.id)
+            ['reps','durationSeconds'].includes(spec.field)
                 && valid.length>0;
     });
 }

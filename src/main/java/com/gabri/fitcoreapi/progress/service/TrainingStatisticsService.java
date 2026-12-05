@@ -510,7 +510,7 @@ public class TrainingStatisticsService {
                 }else extra=":BODY_REPS";
             }
             if(performance==null||performance.signum()<=0)continue;
-            best.merge(variantId+":"+mode+extra,performance,BigDecimal::max);
+            best.merge(variantId+":"+mode+":"+log.getCountingMode()+extra,performance,BigDecimal::max);
         }
         return best;
     }

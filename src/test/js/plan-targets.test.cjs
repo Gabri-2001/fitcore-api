@@ -20,7 +20,7 @@ test('rejects invalid and incompatible targets',()=>{
 });
 test('copy and switch preserve compatible targets and clear incompatible units',()=>{
  const item={reps:8,repsMax:12,targetRirMin:3,targetRirMax:4};
- assert.deepEqual(targets.extensions(item),{repsMax:12,targetDurationMaxSeconds:null,targetRirMin:3,targetRirMax:4});
+ assert.deepEqual(targets.extensions(item),{repsMax:12,targetDurationMaxSeconds:null,targetRirMin:3,targetRirMax:4,countingMode:'TOTAL'});
  targets.switchUnit(item,false,false);
  assert.equal(item.repsMax,12);
  targets.switchUnit(item,false,true);
@@ -39,4 +39,15 @@ test('editor load, duplicate, save, and session label paths include extension fi
  assert.match(app,/exercise\.plannedRirMin/);
  assert.ok(html.indexOf('plan-targets.js')<html.indexOf('src="./app.js"'));
  assert.match(html,/id="plan-targets-dialog"/);
+});
+
+test('explicit paired sides preserve counting mode and reject incompatible distances',()=>{
+ const e={reps:10,countingMode:'PER_SIDE'};
+ assert.equal(targets.extensions(e).countingMode,'PER_SIDE');
+ assert.equal(targets.label(e,false,duration.format),'10 reps por lado');
+ assert.equal(targets.multiplier(e),2);
+ assert.equal(targets.valid({...e,targetDistanceMeters:20},false),false);
+ assert.equal(targets.supportsPerSide({laterality:'ALTERNATING'}),true);
+ targets.normalizeVariant(e,{laterality:'BILATERAL'});
+ assert.equal(e.countingMode,'TOTAL');
 });

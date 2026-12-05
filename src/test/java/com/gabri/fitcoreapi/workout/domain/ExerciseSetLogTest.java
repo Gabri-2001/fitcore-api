@@ -49,4 +49,36 @@ class ExerciseSetLogTest {
         assertThat(WorkoutPerformanceMath.externalVolume(old)).isEqualByComparingTo("0");
         assertThat(old.estimatedOneRepMax()).isEqualByComparingTo("0");
     }
+
+    @Test
+    void pairedSidesDoubleTotalWorkButNotSetsOrEstimatedStrength() {
+        var variant=org.mockito.Mockito.mock(com.gabri.fitcoreapi.exercise.domain.ExerciseVariant.class);
+        org.mockito.Mockito.when(variant.getLaterality()).thenReturn(com.gabri.fitcoreapi.exercise.domain.Laterality.UNILATERAL);
+        var plan=new WorkoutExercise(variant,2,10,90,1);
+        plan.configureCountingMode(TrainingPrescription.CountingMode.PER_SIDE);
+        var session=new WorkoutSessionExercise(plan,variant,90,false,0,0,null,null,null,null);
+        var log=new ExerciseSetLog(session,1,new BigDecimal("20"),10,null,null,true,null);
+        session.addSetLog(log);
+        session.synchronizeSetSummary();
+        assertThat(session.getPerformedSets()).isEqualTo(1);
+        assertThat(session.getPerformedReps()).isEqualTo(20);
+        assertThat(WorkoutPerformanceMath.externalVolume(log)).isEqualByComparingTo("400");
+        assertThat(log.estimatedOneRepMax()).isEqualByComparingTo("26.666660");
+        assertThat(plan.copyPrescription().getCountingMode()).isEqualTo(TrainingPrescription.CountingMode.PER_SIDE);
+        var timed=new ExerciseSetLog(session,2,null,null,null,null,true,null);
+        timed.updateMetrics(30,null,null,null,"BODYWEIGHT");
+        assertThat(timed.totalWorkSeconds()).isEqualTo(60);
+    }
+
+    @Test
+    void rejectsBilateralAndDistanceBasedPerSideTargets() {
+        var variant=org.mockito.Mockito.mock(com.gabri.fitcoreapi.exercise.domain.ExerciseVariant.class);
+        org.mockito.Mockito.when(variant.getLaterality()).thenReturn(com.gabri.fitcoreapi.exercise.domain.Laterality.BILATERAL);
+        var plan=new WorkoutExercise(variant,2,10,90,1);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, ()->plan.configureCountingMode(TrainingPrescription.CountingMode.PER_SIDE));
+        assertThat(plan.getCountingMode()).isEqualTo(TrainingPrescription.CountingMode.TOTAL);
+        org.mockito.Mockito.when(variant.getLaterality()).thenReturn(com.gabri.fitcoreapi.exercise.domain.Laterality.UNILATERAL);
+        var carry=new WorkoutExercise(variant,2,null,90,1,30,new BigDecimal("20"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, ()->carry.configureCountingMode(TrainingPrescription.CountingMode.PER_SIDE));
+    }
 }

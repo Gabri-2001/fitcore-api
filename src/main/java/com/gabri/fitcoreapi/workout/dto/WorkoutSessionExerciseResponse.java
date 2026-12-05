@@ -18,6 +18,8 @@ public class WorkoutSessionExerciseResponse {
     private Integer performedDurationMinutes;
     private BigDecimal estimatedCaloriesBurned;
     private String notes;
+    private com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode;
+    public com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
     private Integer plannedReps;
     private Integer plannedRepsMax;
     private Integer plannedDurationSeconds;
@@ -68,6 +70,7 @@ public class WorkoutSessionExerciseResponse {
                 sessionExercise.getEstimatedCaloriesBurned(),
                 sessionExercise.getNotes()
         );
+        response.countingMode = sessionExercise.getCountingMode();
         var planned = sessionExercise.getWorkoutExercise();
         if (planned != null) {
             response.plannedReps = planned.getReps();
