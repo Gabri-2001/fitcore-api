@@ -59,7 +59,7 @@ test('editor lifecycle, shared drag, explicit empty arrays and session guard are
  const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
  assert.ok(html.indexOf('plan-cardio.js')<html.indexOf('src="./app.js"'));
  assert.match(html,/id="plan-cardio-dialog"/);
- for(const method of ['ordered','serialize','append','remove','moveSection','reorderSection','copyBlocks','classification','placeCardio'])assert.ok(app.includes('FitCorePlanCardio.'+method+'('));
+ for(const method of ['ordered','serialize','append','remove','moveSection','reorderSection','copyBlocks','classification','durationLabel'])assert.ok(app.includes('FitCorePlanCardio.'+method+'('));
  assert.match(app,/data-plan-step/);assert.match(app,/linkedDay\.cardioBlocks\?\.length/);
  assert.deepEqual(cardio.serialize({exercises:[]},e=>e),{exercises:[],cardioBlocks:[]});
 });
@@ -73,12 +73,17 @@ test('cardio wheel preserves exact values and never offers zero or a maximum bel
  assert.equal(max[0],617);assert.ok(max.every(v=>v>=617));assert.ok(max.includes(660));
  assert.deepEqual(cardio.durationOptions(359999,359999),[359999]);
 });
-test('cardio has independent columns and compact modal shares duration wheel',()=>{
+test('cardio uses cards with labelled metrics and compact modal shares duration wheel',()=>{
  const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8'),css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
  const row=app.slice(app.indexOf('function cardioEditor('),app.indexOf('function updatePlanCardioDurationMode'));
  assert.match(row,/plan-order-controls/);assert.match(row,/plan-cardio-distance-cell/);assert.match(row,/plan-cardio-intensity/);assert.doesNotMatch(row,/plan-cardio-na/);
  assert.doesNotMatch(row,/plan-cardio-tag/);assert.match(row,/data-plan-row-menu-toggle/);
- assert.match(css,/\.plan-cardio-columns,#view-plans \.plan-cardio-editor\s*\{[^}]*grid-template-columns:minmax\(180px,1fr\) 108px 96px 100px 46px/);
+ assert.match(row,/plan-cardio-chips/);
+ assert.match(row,/FitCorePlanCardio\.durationLabel/);
+ assert.match(css,/#view-plans \.plan-cardio-rows\s*\{[^}]*gap:9px/);
+ assert.doesNotMatch(app,/plan-cardio-columns/);
+ assert.doesNotMatch(app,/plan-cardio-position|Orden de sesión:/);
+ assert.doesNotMatch(html,/id="plan-cardio-position"/);
  assert.match(css,/#plan-cardio-dialog\[open\]\s*\{[^}]*height:550px;[^}]*overflow:hidden/);
  assert.match(html,/id="plan-cardio-distance-enabled"/);
  assert.match(app,/data-plan-section="cardio"/);
@@ -157,4 +162,34 @@ test('header exposes both add actions in the requested order; sections and muscl
  const add=app.slice(app.indexOf('function savePlanCardio('),app.indexOf('async function removePlanCardio('));
  assert.match(add,/FitCorePlanCardio\.append\(draft\.day,'cardio',saved\)/);
  assert.match(add,/renderPlanMode\(\)/);
+});
+
+test('compact duration labels preserve exact bounds and distinguish fixed times',()=>{
+ const format=cardio.durationLabel;
+ assert.equal(format(600,900),'10–15 min');
+ assert.equal(format(600,600),'10 min');
+ assert.equal(format(45,50),'45–50 s');
+ assert.equal(format(45,60),'45 s – 1 min');
+ assert.equal(format(617,915),'10 min 17 s – 15 min 15 s');
+ assert.equal(format(3600,5400),'1 h – 1 h 30 min');
+ assert.equal(format(3600,7200),'1–2 h');
+ assert.equal(format(359999,359999),'99 h 59 min 59 s');
+ assert.equal(format(0,600),'—');
+ assert.equal(format(900,600),'—');
+});
+test('high intensity is a display label; stored enum and edited block order survive',()=>{
+ assert.equal(cardio.INTENSITIES.VIGOROUS,'Alta');
+ const initial={...block('MAIN',2),intensity:'VIGOROUS'};
+ const day={exercises:[exercise('a'),exercise('b')],cardioBlocks:[initial]};
+ assert.equal(cardio.valid(initial),true);
+ Object.assign(initial,{durationMinSeconds:1200,durationMaxSeconds:1200});
+ cardio.append(day,'cardio',block('COOL_DOWN'));
+ const payload=cardio.serialize(day,e=>({...e}));
+ assert.deepEqual(payload.cardioBlocks.map(b=>b.blockOrder),[2,4]);
+ assert.equal(payload.cardioBlocks[0].intensity,'VIGOROUS');
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8');
+ const save=app.slice(app.indexOf('function savePlanCardio('),app.indexOf('async function removePlanCardio('));
+ assert.match(save,/FitCorePlanCardio\.append\(draft\.day,'cardio',saved\)/);
+ assert.match(save,/Object\.assign\(saved,block\)/);
+ assert.doesNotMatch(save,/placeCardio/);
 });

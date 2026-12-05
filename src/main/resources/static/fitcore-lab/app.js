@@ -809,7 +809,7 @@ function renderPlanDays() {
                 </div>`:''}
                 ${sections.cardio?`<section class="plan-cardio-section${sections.cardioOnly?' is-cardio-only':''}" aria-label="Actividades cardiovasculares">
                     <header class="plan-cardio-section-heading"><div class="plan-cardio-section-title"><span class="plan-cardio-icon">${planDayIcon('CARDIO')}</span><div><h4>Cardio y resistencia</h4><small>${day.cardioBlocks?.length||0} ${day.cardioBlocks?.length===1?'actividad':'actividades'} · ${sections.cardioOnly?'Actividad principal':'Cardio planificado'}</small></div></div></header>
-                    ${day.cardioBlocks?.length?`<div class="plan-cardio-table"><div class="plan-cardio-columns" aria-hidden="true"><span>Actividad</span><span>Duración</span><span>Distancia</span><span>Intensidad</span><span>Acciones</span></div><div class="plan-cardio-rows" data-plan-section="cardio">${day.cardioBlocks.map((block,index)=>cardioEditor(block,index,index)).join('')}</div></div>`:'<div class="plan-cardio-empty">Sin cardio planificado. Añade una actividad si lo necesitas.</div>'}
+                    ${day.cardioBlocks?.length?`<div class="plan-cardio-rows" data-plan-section="cardio">${day.cardioBlocks.map((block,index)=>cardioEditor(block,index,index)).join('')}</div>`:'<div class="plan-cardio-empty">Sin cardio planificado. Añade una actividad si lo necesitas.</div>'}
                 </section>`:''}
             </article>
 
@@ -1366,17 +1366,24 @@ function cardioEditor(block,index,stepIndex){
     const title=FitCorePlanCardio.MODALITIES[block.modality]||'Cardio';
     const phase=FitCorePlanCardio.PHASES[block.phase]||'';
     const intensity=FitCorePlanCardio.INTENSITIES[block.intensity]||'';
-    const min=FitCoreDurationInput.format(block.durationMinSeconds)||'—';
-    const max=FitCoreDurationInput.format(block.durationMaxSeconds)||'—';
+    const duration=FitCorePlanCardio.durationLabel(block.durationMinSeconds,block.durationMaxSeconds);
+    const exactMin=FitCoreDurationInput.format(block.durationMinSeconds)||'—';
+    const exactMax=FitCoreDurationInput.format(block.durationMaxSeconds)||'—';
+    const exact=exactMin===exactMax?exactMin:exactMin+' – '+exactMax;
+    const distance=FitCorePlanCardio.distanceLabel(block.targetDistanceMeters);
+    const clock='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+    const route='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a4 4 0 0 0 0-8h-4a2 2 0 0 1 0-4h6"/></svg>';
+    const intensityLevel=({EASY:1,MODERATE:2,VIGOROUS:3})[block.intensity]||0;
+    const bars='<svg viewBox="0 0 16 16" aria-hidden="true">'+[0,1,2].map(i=>'<rect x="'+(1+i*5)+'" y="'+(10-i*4)+'" width="3" height="'+(5+i*4)+'" rx="1" fill="currentColor" opacity="'+(i<intensityLevel?'1':'.22')+'"/>').join('')+'</svg>';
     const menuId='plan-cardio-actions-'+state.selectedPlanDayIndex+'-'+index;
     return '<div class="plan-cardio-editor plan-activity-row" data-cardio-index="'+index+'" data-plan-step="'+stepIndex+'">'+
         '<div class="plan-order-controls" aria-label="Reordenar actividad"><span class="plan-exercise-grip" aria-hidden="true" title="Arrastrar para ordenar actividades">⠿</span>'+
         '<button type="button" data-cardio-move="-1" aria-label="Subir cardio">↑</button><button type="button" data-cardio-move="1" aria-label="Bajar cardio">↓</button></div>'+
-        '<div class="plan-cardio-identity"><span class="plan-cardio-icon">'+planDayIcon('CARDIO')+'</span><div><strong>'+escapeHtml(title)+'</strong><small>'+escapeHtml(phase)+'</small><small>Orden de sesión: '+block.blockOrder+'</small></div></div>'+
-        '<div class="plan-cardio-target"><strong>'+escapeHtml(min)+'</strong>'+
-        (min!==max?'<small class="plan-cardio-upper">– '+escapeHtml(max)+'</small>':'')+'</div>'+
-        '<div class="plan-cardio-distance-cell">'+escapeHtml(FitCorePlanCardio.distanceLabel(block.targetDistanceMeters))+'</div>'+
-        '<div class="plan-cardio-intensity"><span>'+escapeHtml(intensity)+'</span></div>'+
+        '<div class="plan-cardio-identity"><span class="plan-cardio-icon">'+planDayIcon('CARDIO')+'</span><div><strong>'+escapeHtml(title)+'</strong><small>'+escapeHtml(phase)+'</small></div></div>'+
+        '<div class="plan-cardio-chips">'+
+        '<span class="plan-cardio-chip plan-cardio-target" title="'+escapeHtml('Duración: '+exact)+'">'+clock+'<span><small>Duración</small><strong>'+escapeHtml(duration)+'</strong></span></span>'+
+        '<span class="plan-cardio-chip plan-cardio-distance-cell'+(block.targetDistanceMeters==null?' is-unspecified':'')+'">'+route+'<span><small>Distancia</small><strong>'+escapeHtml(distance)+'</strong></span></span>'+
+        '<span class="plan-cardio-chip plan-cardio-intensity">'+bars+'<span><small>Intensidad</small><strong>'+escapeHtml(intensity)+'</strong></span></span></div>'+
         '<div class="plan-row-menu"><button class="plan-row-actions" type="button" data-plan-row-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="'+menuId+'" aria-label="Acciones de '+escapeHtml(title)+'">•••</button>'+
         '<div class="plan-row-action-menu" id="'+menuId+'" role="menu" hidden>'+
         '<button type="button" role="menuitem" data-edit-plan-cardio><span aria-hidden="true">⚙</span><span><strong>Editar cardio</strong><small>Modificar duración e intensidad</small></span></button>'+
@@ -1463,10 +1470,6 @@ function openPlanCardioDialog(dayIndex,index=null){
     $('plan-cardio-distance').value=meters===null?'':String(FitCorePlanCardio.distanceFromMeters(meters,unit));
     updateCardioDistanceUnit();
     updateCardioDistanceEnabled();
-    const positions=FitCorePlanCardio.ordered(day).filter(step=>step.value!==block).length+1;
-    const position=$('plan-cardio-position');
-    position.replaceChildren(...Array.from({length:positions},(_,i)=>new Option(i===0?'1 · Al inicio':i===positions-1?(i+1)+' · Al final':String(i+1),String(i+1))));
-    position.value=String(block?.blockOrder??positions);
     $('plan-cardio-instructions').value=block?.instructions??'';
     $('plan-cardio-error').textContent='';
     $('plan-cardio-dialog').showModal();
@@ -1490,7 +1493,6 @@ function savePlanCardio(event){
     if(draft.index===null)FitCorePlanCardio.append(draft.day,'cardio',saved);
     else if(draft.day.cardioBlocks[draft.index]===draft.block){saved=draft.block;Object.assign(saved,block);}
     else return;
-    FitCorePlanCardio.placeCardio(draft.day,saved,Number($('plan-cardio-position').value));
     $('plan-cardio-dialog').close();
     renderPlanMode();
     toast('Cardio actualizado en el borrador. Guarda el plan para conservarlo.');

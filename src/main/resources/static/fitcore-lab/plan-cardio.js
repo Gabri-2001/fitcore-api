@@ -4,7 +4,7 @@
     const MODALITIES=Object.freeze({WALK:'Caminar',RUN:'Correr',TRAIL_RUN:'Carrera de montaña',
         TREADMILL_WALK:'Caminar en cinta',TREADMILL_RUN:'Correr en cinta',BIKE:'Ciclismo',STATIONARY_BIKE:'Bicicleta estática'});
     const PHASES=Object.freeze({WARM_UP:'Calentamiento',MAIN:'Actividad principal',COOL_DOWN:'Vuelta a la calma'});
-    const INTENSITIES=Object.freeze({EASY:'Suave',MODERATE:'Moderada',VIGOROUS:'Vigorosa'});
+    const INTENSITIES=Object.freeze({EASY:'Suave',MODERATE:'Moderada',VIGOROUS:'Alta'});
     const positive=v=>Number.isSafeInteger(v)&&v>0;
     function valid(b){
         return !!b&&Object.hasOwn(MODALITIES,b.modality)&&Object.hasOwn(PHASES,b.phase)&&
@@ -124,6 +124,19 @@
         const unit=meters>=1000?'km':'m';
         return distanceFromMeters(meters,unit).toLocaleString('es-ES',{maximumFractionDigits:unit==='km'?5:2})+' '+unit;
     }
+    // Compact display only: never round or change the stored second values.
+    function durationLabel(min,max=min){
+        if(!positive(min)||!positive(max)||max<min)return '—';
+        const format=n=>{
+            const h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=n%60;
+            return [h?h+' h':'',m?m+' min':'',s?s+' s':''].filter(Boolean).join(' ');
+        };
+        if(min===max)return format(min);
+        if(max<60)return min+'–'+max+' s';
+        if(max<3600&&min%60===0&&max%60===0)return min/60+'–'+max/60+' min';
+        if(min%3600===0&&max%3600===0)return min/3600+'–'+max/3600+' h';
+        return format(min)+' – '+format(max);
+    }
     // Visibility is derived from the selected day, never a global panel toggle.
     // A manually selected CARDIO day starts with the cardio section even when empty.
     // Automatically classified days with only cardio activities use the same layout.
@@ -137,7 +150,7 @@
         const cardio=cardioDay||hasCardio;
         return {exercise,cardio,cardioOnly:cardio&&!exercise};
     }
-    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions,reorderSection,moveSection,placeCardio,distanceToMeters,distanceFromMeters,distanceLabel,sectionsForDay});
+    const api=Object.freeze({MODALITIES,PHASES,INTENSITIES,valid,copyBlocks,ordered,apply,append,remove,move,reorder,serialize,classification,durationOptions,reorderSection,moveSection,placeCardio,distanceToMeters,distanceFromMeters,distanceLabel,durationLabel,sectionsForDay});
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     root.FitCorePlanCardio=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
