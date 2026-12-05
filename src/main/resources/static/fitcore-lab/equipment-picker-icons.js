@@ -17,12 +17,12 @@
         'AB_WHEEL','WRIST_ROLLER','NONE'
     ]);
     const IMAGES=Object.freeze({
-        BARBELL:'./equipment-icon-barbell.svg?v=1',
-        DUMBBELL:'./equipment-icon-dumbbell.svg?v=1',
-        EZ_BAR:'./equipment-icon-ez-bar.svg?v=1',
-        CABLE:'./equipment-icon-cable.svg?v=1',
-        MACHINE_SELECTORISED:'./equipment-icon-machine-selectorised.svg?v=1',
-        MACHINE_PLATE_LOADED:'./equipment-icon-machine-plate-loaded.svg?v=1'
+        BARBELL:'./equipment-icon-barbell.svg?v=2',
+        DUMBBELL:'./equipment-icon-dumbbell.svg?v=2',
+        EZ_BAR:'./equipment-icon-ez-bar.svg?v=2',
+        CABLE:'./equipment-icon-cable.svg?v=2',
+        MACHINE_SELECTORISED:'./equipment-icon-machine-selectorised.svg?v=2',
+        MACHINE_PLATE_LOADED:'./equipment-icon-machine-plate-loaded.svg?v=2'
     });
     // Reuse the EXACT same asset as the 'Todos los músculos' picker.
     // No duplicate image or copied Base64 is stored in this repository.

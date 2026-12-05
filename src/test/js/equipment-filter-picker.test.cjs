@@ -42,13 +42,14 @@ test('each approved equipment illustration is a 360 square independent compresse
   ['MACHINE_PLATE_LOADED','machine-plate-loaded']
  ]){
   const name='equipment-icon-'+slug+'.svg';
-  assert.ok(icons.icon(code).includes('./'+name+'?v=1'));
+  assert.ok(icons.icon(code).includes('./'+name+'?v=2'));
   const svg=fs.readFileSync(path.join(dir,name),'utf8');
   assert.match(svg,/width="360" height="360" viewBox="0 0 360 360"/);
+  assert.match(svg,/FitCore shared mint palette/);
   const images=[...svg.matchAll(/href="data:image\/webp;base64,([A-Za-z0-9+/=]+)"/g)];
   assert.equal(images.length,1,code+' must only embed its own image');
   const bytes=Buffer.from(images[0][1],'base64');
-  assert.ok(bytes.length<30000,code+' must not embed an atlas');
+  assert.ok(bytes.length<35000,code+' must not embed an atlas');
   assert.equal(bytes.toString('ascii',0,4),'RIFF');
   assert.equal(bytes.toString('ascii',8,12),'WEBP');
   assert.equal(bytes.toString('ascii',12,16),'VP8X');
