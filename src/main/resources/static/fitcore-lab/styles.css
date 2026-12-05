@@ -4574,3 +4574,67 @@ body.resting .toast-region { bottom: 190px; }
 .muscle-filter-option:has(.mi-premium) {
     min-height:67px;
 }
+
+
+/* Visual equipment list: follows the muscle selector's FitCore color system.
+   The native equipment select stays in the DOM and drives search unchanged. */
+#exercise-picker-dialog .equipment-filter-field {display:grid;align-content:start;gap:5px;min-width:0;}
+#exercise-picker-dialog .equipment-filter-field > label {margin:0;color:var(--muted);font-weight:800;font-size:11px;}
+.equipment-filter-anchor {position:relative;min-width:0;}
+.equipment-filter-native {position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;clip-path:inset(50%);overflow:hidden;}
+.equipment-filter-trigger {
+    display:flex;align-items:center;gap:8px;
+    width:100%;min-width:0;height:44px;padding:4px 10px 4px 5px;
+    border:1px solid #cddbd1;border-radius:11px;
+    background:#fff;color:#102f26;font-size:12px;font-weight:800;text-align:left;cursor:pointer;
+}
+.equipment-filter-trigger:hover {border-color:#90bfa2;background:#fafdf9;}
+.equipment-filter-trigger:focus-visible,.equipment-filter-trigger[aria-expanded="true"] {
+    outline:2px solid #b9ee68;outline-offset:2px;border-color:#7cb94c;
+}
+.equipment-filter-trigger-icon,.equipment-filter-option-icon {
+    display:grid;place-items:center;flex:none;
+    width:34px;height:34px;border-radius:10px;background:#eaf5ea;color:#143f31;
+}
+.equipment-filter-current {min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.equipment-filter-chevron {flex:none;width:16px;height:16px;fill:none;stroke:#365e4b;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.equipment-filter-menu {
+    position:absolute;top:calc(100% + 8px);left:0;z-index:121;
+    width:min(365px,calc(100vw - 38px));max-height:min(490px,calc(100dvh - 240px));
+    min-height:130px;padding:11px;overflow-y:auto;overscroll-behavior:contain;
+    border:1px solid #d5e1d9;border-radius:17px;background:#fff;
+    box-shadow:0 20px 54px rgba(8,49,36,.18);scrollbar-width:thin;
+}
+.equipment-filter-menu[hidden] {display:none!important;}
+.equipment-filter-menu-heading {padding:6px 7px 11px;color:#627d6e;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase;}
+.equipment-filter-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+.equipment-filter-option {
+    display:flex;align-items:center;gap:8px;position:relative;
+    min-width:0;min-height:57px;padding:6px;border:1px solid #e0e8e1;
+    border-radius:12px;background:#fbfdfb;color:#143f31;cursor:pointer;text-align:left;
+}
+.equipment-filter-option-icon {width:43px;height:43px;border-radius:11px;background:#ecf5ec;}
+.equipment-filter-option-label {min-width:0;flex:1;font-size:11px;font-weight:800;line-height:1.2;overflow-wrap:anywhere;}
+.equipment-filter-option-check {display:none;position:absolute;top:3px;right:4px;width:13px;height:13px;fill:none;stroke:#164b31;stroke-width:3;}
+.equipment-filter-option:hover {border-color:#a5cd9e;background:#f0f8ef;}
+.equipment-filter-option[aria-selected="true"] {border-color:#91d746;background:#effcda;box-shadow:inset 0 0 0 1px #91d746;}
+.equipment-filter-option[aria-selected="true"] .equipment-filter-option-check {display:block;}
+.equipment-filter-option:focus-visible {outline:3px solid #b0e65c;outline-offset:1px;}
+.fitcore-equipment-icon {display:block;width:87%;height:87%;overflow:visible;}
+.equipment-filter-trigger-icon .fitcore-equipment-icon.ei-premium,
+.equipment-filter-option-icon .fitcore-equipment-icon.ei-premium {
+    width:100%;height:100%;overflow:hidden;border-radius:inherit;
+}
+.equipment-filter-option-icon:has(.ei-premium) {
+    width:51px;height:51px;border:1px solid #dfebdb;background:#f4f9ed;overflow:hidden;
+}
+.equipment-filter-trigger-icon:has(.ei-premium) {border:1px solid #dfebdb;overflow:hidden;}
+.equipment-filter-option:has(.ei-premium) {min-height:67px;}
+@media(max-width:640px) {
+    #exercise-picker-dialog .equipment-filter-menu {
+        width:min(365px,calc(100vw - 48px));max-height:min(430px,calc(100dvh - 180px));
+    }
+}
+@media(max-width:390px) {
+    .equipment-filter-list {grid-template-columns:1fr;}
+}

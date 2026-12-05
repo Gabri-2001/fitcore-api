@@ -947,14 +947,27 @@
                    placeholder="Ej. dominadas, press, remo…">
         </label>
 
-        <label>
-            Equipamiento
-            <select id="session-exercise-equipment">
-                <option value="">
-                    Todo el equipamiento
-                </option>
-            </select>
-        </label>
+        <div class="equipment-filter-field">
+            <label id="session-equipment-filter-label" for="session-equipment-filter-button">Equipamiento</label>
+            <div class="equipment-filter-anchor" id="session-equipment-filter-anchor">
+                <select id="session-exercise-equipment" class="equipment-filter-native" tabindex="-1" aria-hidden="true">
+                    <option value="">Todo el equipamiento</option>
+                </select>
+                <button type="button" id="session-equipment-filter-button"
+                        class="equipment-filter-trigger" aria-haspopup="listbox"
+                        aria-expanded="false" aria-controls="session-equipment-filter-list"
+                        aria-labelledby="session-equipment-filter-label session-equipment-filter-current">
+                    <span class="equipment-filter-trigger-icon" id="session-equipment-filter-icon" aria-hidden="true"></span>
+                    <span class="equipment-filter-current" id="session-equipment-filter-current">Todo el equipamiento</span>
+                    <svg class="equipment-filter-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="equipment-filter-menu" id="session-equipment-filter-menu" hidden>
+                    <div class="equipment-filter-menu-heading">Selecciona el equipamiento</div>
+                    <div id="session-equipment-filter-list" class="equipment-filter-list" role="listbox"
+                         aria-label="Filtrar ejercicios por equipamiento" tabindex="-1"></div>
+                </div>
+            </div>
+        </div>
 
         <div class="muscle-filter-field">
             <label id="session-muscle-filter-label" for="session-muscle-filter-button">Grupo muscular</label>
@@ -1188,6 +1201,7 @@
 <script src="./day-classifier.js" defer></script>
 <script src="./rest-wheel.js" defer></script>
 <script src="./muscle-picker-icons.js" defer></script>
+<script src="./equipment-picker-icons.js" defer></script>
 <script src="./app.js" defer></script>
 
 
