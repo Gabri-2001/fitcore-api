@@ -362,8 +362,8 @@ public class WorkoutPlanService {
                 }
             }
             if (!day.getCardioBlocks().isEmpty() || !day.getCircuits().isEmpty()) {
-                for (int position = 1; position <= exerciseOrders.size(); position++)
-                    if (!exerciseOrders.contains(position))
+                for (int activityPosition = 1; activityPosition <= exerciseOrders.size(); activityPosition++)
+                    if (!exerciseOrders.contains(activityPosition))
                         throw new BusinessRuleException("El orden conjunto de actividades debe ser consecutivo");
             }
             if(imported!=null && !imported.customized()){
