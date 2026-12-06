@@ -531,6 +531,42 @@ class FlywayPostgresIntegrationTest {
     @Autowired
     com.gabri.fitcoreapi.workout.service.TemplateEquipmentResolver equipmentResolver;
 
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.TemplateValidationService templateValidator;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void validatesBothVersionsOfEveryBeginnerTemplateBeforeGeneration() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        int validated=0;
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            String key="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            for(int version=1;version<=2;version++){
+                var report=templateValidator.validate(key,version,all);
+                org.junit.jupiter.api.Assertions.assertTrue(report.definitionValid(),key+" v"+version+": "+report.issues());
+                org.junit.jupiter.api.Assertions.assertTrue(report.readyForGeneration(),key+" v"+version+": "+report.issues());
+                assertEquals(version,report.resolution().version());
+                validated++;
+            }
+        }
+        assertEquals(26,validated);
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var blocked=templateValidator.validate("fitcore-beginner-full-body",2,home);
+        org.junit.jupiter.api.Assertions.assertTrue(blocked.definitionValid());
+        org.junit.jupiter.api.Assertions.assertFalse(blocked.readyForGeneration());
+        assertEquals(java.util.List.of(3,4,5),blocked.resolution().blockedOrders());
+        assertEquals(3L,blocked.issues().stream().filter(i->i.severity()==
+                com.gabri.fitcoreapi.workout.service.TemplateValidationService.Severity.BLOCKER).count());
+        var circuit=templateValidator.validate("fitcore-beginner-conditioning",2,home);
+        org.junit.jupiter.api.Assertions.assertTrue(circuit.readyForGeneration());
+        assertEquals(2,circuit.resolution().circuits().getFirst().rounds());
+        var mobility=templateValidator.validate("fitcore-beginner-mobility",2,home);
+        org.junit.jupiter.api.Assertions.assertFalse(mobility.readyForGeneration());
+        assertEquals(java.util.List.of(4),mobility.resolution().blockedOrders());
+    }
+
+
     @Test
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     void resolvesSecondVersionWithExplicitEquipmentAndPreservesOriginalDefinitions() {
