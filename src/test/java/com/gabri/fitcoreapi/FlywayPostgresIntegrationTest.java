@@ -40,7 +40,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(54, version);
+        assertEquals(55, version);
     }
 
     @Autowired
@@ -1987,9 +1987,9 @@ class FlywayPostgresIntegrationTest {
                 new Expected("conditioning","CONDITIONING REST CARDIO REST CONDITIONING REST REST",3,0,16,0,20,30,10,20,2),
                 new Expected("cardio-mobility","CARDIO MOBILITY CARDIO REST CARDIO MOBILITY REST",5,0,0,8,60,90,30,60,3));
         var all = java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
-        assertEquals(6, jdbcTemplate.queryForObject("select count(*) from workout_week_templates where code like 'fitcore-beginner-week-%'", Integer.class));
-        assertEquals(42, jdbcTemplate.queryForObject("select count(*) from workout_week_template_days d join workout_week_templates w on w.id=d.week_template_id where w.code like 'fitcore-beginner-week-%'", Integer.class));
-        assertEquals(15, jdbcTemplate.queryForObject("select count(*) from workout_week_template_goals g join workout_week_templates w on w.id=g.week_template_id where w.code like 'fitcore-beginner-week-%'", Integer.class));
+        assertEquals(6, jdbcTemplate.queryForObject("select count(*) from workout_week_templates where code like 'fitcore-beginner-week-%' and template_version=1", Integer.class));
+        assertEquals(42, jdbcTemplate.queryForObject("select count(*) from workout_week_template_days d join workout_week_templates w on w.id=d.week_template_id where w.code like 'fitcore-beginner-week-%' and w.template_version=1", Integer.class));
+        assertEquals(15, jdbcTemplate.queryForObject("select count(*) from workout_week_template_goals g join workout_week_templates w on w.id=g.week_template_id where w.code like 'fitcore-beginner-week-%' and w.template_version=1", Integer.class));
         for (var e : expected) {
             var week = weekTemplateRepository.findByCodeAndVersion("fitcore-beginner-week-"+e.code(),1).orElseThrow();
             assertEquals(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.PublicationStatus.INTERNAL,week.getPublicationStatus());
@@ -2222,5 +2222,73 @@ class FlywayPostgresIntegrationTest {
             assertEquals(r.result().duration().includedSeconds().min(),r.result().duration().days().stream()
                     .mapToLong(d->d.estimate().seconds().min()).sum());
         }
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void auditsEveryWeeklyCandidateAndComparesCoverageImprovements() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.SAFE_WALKING_SURFACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.WALL);
+        var constraints=com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Constraints.unrestricted();
+        var revised=java.util.Map.of("full-body-2",30L,"full-body-3",45L,"upper-lower-4",48L,"strength-endurance",30L);
+        for(String suffix:java.util.List.of("full-body-2","full-body-3","upper-lower-4","strength-endurance","conditioning","cardio-mobility")) {
+            String code="fitcore-beginner-week-"+suffix;
+            var baseline=weeklyValidator.validate(code,1,all,java.util.Map.of(),constraints);
+            auditWeeklyCandidate(suffix,1,baseline,weeklyValidator.validate(code,1,home,java.util.Map.of(),constraints));
+            assertEquals(7,baseline.result().duration().days().size());
+            org.junit.jupiter.api.Assertions.assertTrue(baseline.readyForGeneration());
+            org.junit.jupiter.api.Assertions.assertFalse(baseline.approvedForPublication());
+            if(!revised.containsKey(suffix)) continue;
+            var candidate=weeklyValidator.validate(code,2,all,java.util.Map.of(),constraints);
+            auditWeeklyCandidate(suffix,2,candidate,weeklyValidator.validate(code,2,home,java.util.Map.of(),constraints));
+            org.junit.jupiter.api.Assertions.assertTrue(candidate.readyForGeneration(),suffix+": "+candidate.issues());
+            org.junit.jupiter.api.Assertions.assertFalse(candidate.approvedForPublication());
+            var a=baseline.result().analysis().weekly();var b=candidate.result().analysis().weekly();
+            assertEquals(revised.get(suffix).longValue(),b.conventionalResistanceSets());
+            assertEquals(a.cardioSeconds(),b.cardioSeconds());
+            assertEquals(a.mobilitySets(),b.mobilitySets());
+            assertEquals(a.circuitStationSets(),b.circuitStationSets());
+            assertEquals(baseline.result().analysis().days().stream().map(d->d.dayType()).toList(),
+                    candidate.result().analysis().days().stream().map(d->d.dayType()).toList());
+            assertEquals(baseline.result().goals(),candidate.result().goals());
+            org.junit.jupiter.api.Assertions.assertTrue(candidate.result().duration().includedSeconds().min()
+                    >baseline.result().duration().includedSeconds().min());
+            for(String group:suffix.equals("upper-lower-4")?java.util.List.of("SHOULDERS"):
+                    java.util.List.of("SHOULDERS","CALVES","CORE")) {
+                long before=a.muscleGroups().stream().filter(e->e.code().equals(group)).mapToLong(e->e.primarySets()).sum();
+                long after=b.muscleGroups().stream().filter(e->e.code().equals(group)).mapToLong(e->e.primarySets()).sum();
+                org.junit.jupiter.api.Assertions.assertTrue(after>before,suffix+" "+group+" primary exposure "+before+" -> "+after);
+            }
+            // No loss of a previous primary/secondary exposure when only accessories are appended.
+            for(var prior:a.muscles()) {
+                var current=b.muscles().stream().filter(e->e.code().equals(prior.code())).findFirst().orElseThrow();
+                org.junit.jupiter.api.Assertions.assertTrue(current.primarySets()>=prior.primarySets(),prior.code());
+                org.junit.jupiter.api.Assertions.assertTrue(current.secondarySets()>=prior.secondarySets(),prior.code());
+            }
+        }
+        assertEquals(6,jdbcTemplate.queryForObject("select count(*) from workout_week_templates where code like 'fitcore-beginner-week-%' and template_version=1",Integer.class));
+        assertEquals(4,jdbcTemplate.queryForObject("select count(*) from workout_week_templates where code like 'fitcore-beginner-week-%' and template_version=2",Integer.class));
+        assertEquals(13,jdbcTemplate.queryForObject("select count(*) from workout_day_templates where code like 'fitcore-beginner-%' and template_version=2",Integer.class));
+    }
+
+    private void auditWeeklyCandidate(String suffix,int version,
+            com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Report report,
+            com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Report home) {
+        var result=report.result();var s=result.analysis().weekly();var r=result.analysis().recovery();
+        var groups=s.muscleGroups().stream().map(e->e.code()+":"+e.primarySets()+"/"+e.secondarySets()+"/"+e.estimatedWeightedSets()).toList();
+        var muscles=s.muscles().stream().map(e->e.code()+":"+e.primarySets()+"/"+e.secondarySets()+"/"+e.estimatedWeightedSets()).toList();
+        var warnings=report.issues().stream().collect(java.util.stream.Collectors.groupingBy(i->i.code(),java.util.TreeMap::new,java.util.stream.Collectors.counting()));
+        var gaps=report.issues().stream().filter(i->i.code().equals("NO_OBSERVED_PRIMARY_EXPOSURE")).map(i->i.muscleGroup()).toList();
+        var frequency=r.muscleGroups().stream().map(f->f.code()+":"+f.primaryDays()+"/"+f.secondaryOnlyDays()+"/"+f.shortestObservedGapDays()).toList();
+        var time=result.duration().days().stream().map(d->d.dayIndex()+":"+d.estimate().seconds().min()+"-"+d.estimate().seconds().max()).toList();
+        System.out.println("WEEK_AUDIT "+suffix+" v"+version+" sets="+s.conventionalResistanceSets()+" circuit="+s.circuitStationSets()+" mobility="+s.mobilitySets()
+                +" seconds="+result.duration().includedSeconds().min()+"-"+result.duration().includedSeconds().max()+" daySeconds="+time
+                +" homeExcluded="+home.result().analysis().recovery().excludedDays()+" mappingVersions="+s.mappingVersions()+" warnings="+warnings+" coverageGaps="+gaps);
+        System.out.println("WEEK_GROUPS "+suffix+" v"+version+" "+groups);
+        System.out.println("WEEK_MUSCLES "+suffix+" v"+version+" "+muscles);
+        System.out.println("WEEK_FREQUENCY "+suffix+" v"+version+" "+frequency);
     }
 }
