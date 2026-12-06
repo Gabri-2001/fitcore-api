@@ -40,7 +40,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(53, version);
+        assertEquals(54, version);
     }
 
     @Autowired
@@ -1972,5 +1972,101 @@ class FlywayPostgresIntegrationTest {
         Long rest = templateRepository.findByCodeAndVersion("fitcore-beginner-rest",1).orElseThrow().getId();
         org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> jdbcTemplate.update("delete from workout_day_templates where id=?",rest));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void loadsSixInternalWeeklyProgramsWithPinnedSchedulesAndSeparatedDoses() {
+        record Expected(String code, String schedule, int activeDays, int resistanceSets, int circuitSets,
+                        int mobilitySets, int cardioMin, int cardioMax, int moderateMin, int moderateMax, int goals) {}
+        var expected = java.util.List.of(
+                new Expected("full-body-2","FULL_BODY REST REST FULL_BODY REST REST REST",2,24,0,0,0,0,0,0,2),
+                new Expected("full-body-3","FULL_BODY REST FULL_BODY REST FULL_BODY REST REST",3,36,0,0,0,0,0,0,3),
+                new Expected("upper-lower-4","UPPER LOWER REST UPPER LOWER REST REST",4,44,0,0,0,0,0,0,2),
+                new Expected("strength-endurance","FULL_BODY CARDIO REST FULL_BODY CARDIO REST REST",4,24,0,0,40,60,20,40,3),
+                new Expected("conditioning","CONDITIONING REST CARDIO REST CONDITIONING REST REST",3,0,16,0,20,30,10,20,2),
+                new Expected("cardio-mobility","CARDIO MOBILITY CARDIO REST CARDIO MOBILITY REST",5,0,0,8,60,90,30,60,3));
+        var all = java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        assertEquals(6, jdbcTemplate.queryForObject("select count(*) from workout_week_templates where code like 'fitcore-beginner-week-%'", Integer.class));
+        assertEquals(42, jdbcTemplate.queryForObject("select count(*) from workout_week_template_days d join workout_week_templates w on w.id=d.week_template_id where w.code like 'fitcore-beginner-week-%'", Integer.class));
+        assertEquals(15, jdbcTemplate.queryForObject("select count(*) from workout_week_template_goals g join workout_week_templates w on w.id=g.week_template_id where w.code like 'fitcore-beginner-week-%'", Integer.class));
+        for (var e : expected) {
+            var week = weekTemplateRepository.findByCodeAndVersion("fitcore-beginner-week-"+e.code(),1).orElseThrow();
+            assertEquals(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.PublicationStatus.INTERNAL,week.getPublicationStatus());
+            assertEquals(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.ReviewStatus.UNDER_REVIEW,week.getReviewStatus());
+            assertEquals(com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,week.getExperienceLevel());
+            assertEquals(e.activeDays(),week.getActiveDayCount(),e.code());
+            assertEquals(e.goals(),week.getGoals().size(),e.code());
+            assertEquals(java.util.List.of(1,2,3,4,5,6,7),week.getDays().stream().map(
+                    com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplateDay::getDayIndex).toList());
+            assertEquals(java.util.List.of(e.schedule().split(" ")),week.getDays().stream()
+                    .map(d->d.getDayTemplate().getDayType().name()).toList(),e.code());
+            long resistance=0,circuits=0,mobility=0,cardioMin=0,cardioMax=0,moderateMin=0,moderateMax=0;
+            for (var slot : week.getDays()) {
+                var day = slot.getDayTemplate();
+                assertEquals(2,day.getVersion(),e.code());
+                var report = com.gabri.fitcoreapi.workout.service.TemplateValidationService.validate(day,all);
+                org.junit.jupiter.api.Assertions.assertTrue(report.readyForGeneration(),e.code()+" day "+slot.getDayIndex()+": "+report.issues());
+                for (var block : day.getExecutionBlocks()) {
+                    if (block.isCircuit()) {
+                        circuits += block.circuit().getPlannedStationSets();
+                        assertEquals(2,block.circuit().getRounds());
+                        assertEquals(4,block.steps().size());
+                        continue;
+                    }
+                    var step = block.steps().getFirst();
+                    if (step.isCardio()) {
+                        var p = step.cardioBlock().getPrescription();
+                        cardioMin+=p.getDurationMinSeconds();
+                        cardioMax+=p.getDurationMaxSeconds();
+                        if (p.getIntensity()==com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE) {
+                            moderateMin+=p.getDurationMinSeconds();
+                            moderateMax+=p.getDurationMaxSeconds();
+                        }
+                    } else {
+                        var p = step.options().getFirst().getPrescription();
+                        if (day.getDayType()==com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MOBILITY) mobility+=p.getSets();
+                        else resistance+=p.getSets();
+                    }
+                }
+            }
+            assertEquals(e.resistanceSets(),resistance,e.code());
+            assertEquals(e.circuitSets(),circuits,e.code());
+            assertEquals(e.mobilitySets(),mobility,e.code());
+            assertEquals(e.cardioMin()*60L,cardioMin,e.code());
+            assertEquals(e.cardioMax()*60L,cardioMax,e.code());
+            assertEquals(e.moderateMin()*60L,moderateMin,e.code());
+            assertEquals(e.moderateMax()*60L,moderateMax,e.code());
+        }
+        assertEquals(13,jdbcTemplate.queryForObject("select count(*) from workout_day_templates where code like 'fitcore-beginner-%' and template_version=1",Integer.class));
+        assertEquals(13,jdbcTemplate.queryForObject("select count(*) from workout_day_templates where code like 'fitcore-beginner-%' and template_version=2",Integer.class));
+    }
+
+    private java.util.List<Integer> blockedWeeklyPositions(String code,
+            java.util.Set<com.gabri.fitcoreapi.workout.domain.TemplateCapability> inventory) {
+        var week=weekTemplateRepository.findByCodeAndVersion("fitcore-beginner-week-"+code,1).orElseThrow();
+        return week.getDays().stream()
+                .filter(d->!com.gabri.fitcoreapi.workout.service.TemplateValidationService.validate(d.getDayTemplate(),inventory).readyForGeneration())
+                .map(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplateDay::getDayIndex).toList();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void weeklyCandidatesRespectActualEquipmentWithoutDeletingDays() {
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        assertEquals(java.util.List.of(1,4),blockedWeeklyPositions("full-body-2",home));
+        assertEquals(java.util.List.of(1,3,5),blockedWeeklyPositions("full-body-3",home));
+        assertEquals(java.util.List.of(1,2,4,5),blockedWeeklyPositions("upper-lower-4",home));
+        assertEquals(java.util.List.of(1,2,4,5),blockedWeeklyPositions("strength-endurance",home));
+        assertEquals(java.util.List.of(3),blockedWeeklyPositions("conditioning",home));
+        home.add(com.gabri.fitcoreapi.workout.domain.TemplateCapability.SAFE_WALKING_SURFACE);
+        assertEquals(java.util.List.of(),blockedWeeklyPositions("conditioning",home));
+        assertEquals(java.util.List.of(2,6),blockedWeeklyPositions("cardio-mobility",home));
+        home.add(com.gabri.fitcoreapi.workout.domain.TemplateCapability.WALL);
+        assertEquals(java.util.List.of(),blockedWeeklyPositions("cardio-mobility",home));
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        all.remove(com.gabri.fitcoreapi.workout.domain.TemplateCapability.SAFE_WALKING_SURFACE);
+        assertEquals(java.util.List.of(2,5),blockedWeeklyPositions("strength-endurance",all));
     }
 }
