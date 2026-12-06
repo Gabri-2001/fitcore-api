@@ -812,7 +812,7 @@ function renderPlanDays() {
                         <span>Reps / Tiempo</span><span>RIR</span><span>Descanso</span><span>Acciones</span>
                     </div>
                     <div class="day-exercises" data-plan-section="exercise">${day.exercises.length
-                        ? renderCircuitExerciseRows(day)
+                        ? (day.circuits?.length?renderCircuitExerciseRows(day):day.exercises.map((exercise,index)=>exerciseEditor(exercise,index,index)).join(''))
                         : '<div class="plan-day-no-exercises"><strong>Aún no hay ejercicios en este día</strong><span>Añade ejercicios si quieres planificar fuerza o movilidad.</span></div>'}</div>
                 </div>`:''}
                 ${sections.cardio?`<section class="plan-cardio-section${sections.cardioOnly?' is-cardio-only':''}" aria-label="Actividades cardiovasculares">
