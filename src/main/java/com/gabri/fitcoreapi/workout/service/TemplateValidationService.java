@@ -41,18 +41,25 @@ public class TemplateValidationService {
 
     /** Validate the same aggregate used for selection, without mutating it. */
     public static Report validate(WorkoutDayTemplate t,Set<TemplateCapability> inventory){
+        return validate(t,inventory,Map.of());
+    }
+
+    public static Report validate(WorkoutDayTemplate t,Set<TemplateCapability> inventory,Map<Integer,Integer> preferences){
         Objects.requireNonNull(t);
+        var choices=Map.copyOf(Objects.requireNonNull(preferences));
         var available=Set.copyOf(Objects.requireNonNull(inventory,"Explicit inventory is required"));
         var issues=new ArrayList<>(validateDefinition(t));
         TemplateEquipmentResolver.Resolution resolution=null;
         if(issues.stream().noneMatch(i->i.severity()==Severity.ERROR)){
-            resolution=TemplateEquipmentResolver.resolve(t,available);
+            resolution=TemplateEquipmentResolver.resolve(t,available,choices);
             var selectedCodes=new HashSet<String>();
             for(var step:resolution.steps()){
                 if(!step.available()){
                     String details=step.cardio()!=null?step.cardio().missing().toString():
                             step.options().stream().map(o->o.variantCode()+": "+o.status()+" "+o.missing()).toList().toString();
-                    add(issues,Severity.BLOCKER,"EQUIPMENT_UNAVAILABLE",step.order(),null,details);
+                    var preferred=choices.get(step.order());
+                    add(issues,Severity.BLOCKER,preferred==null?"EQUIPMENT_UNAVAILABLE":"PREFERRED_OPTION_UNAVAILABLE",
+                            step.order(),preferred,details);
                 }else if(step.selected()!=null&&!selectedCodes.add(step.selected().variantCode())){
                     add(issues,Severity.BLOCKER,"DUPLICATE_SELECTED_VARIANT",step.order(),step.selected().optionOrder(),
                             "The same variant would be selected twice; choose an independent alternative before generation.");

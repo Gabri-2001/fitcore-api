@@ -1,6 +1,7 @@
 package com.gabri.fitcoreapi.workout.service;
 
 import com.gabri.fitcoreapi.common.exception.ResourceNotFoundException;
+import com.gabri.fitcoreapi.common.exception.BusinessRuleException;
 import com.gabri.fitcoreapi.workout.domain.*;
 import com.gabri.fitcoreapi.workout.repository.WorkoutDayTemplateRepository;
 import com.gabri.fitcoreapi.exercise.domain.Laterality;
@@ -39,7 +40,14 @@ public class TemplateEquipmentResolver {
 
     /** Caller must supply the complete aggregate (or be inside a persistence transaction). */
     public static Resolution resolve(WorkoutDayTemplate template,Set<TemplateCapability> inventory){
+        return resolve(template,inventory,Map.of());
+    }
+
+    /** Explicit preferences identify reviewed option positions, never arbitrary variants. */
+    public static Resolution resolve(WorkoutDayTemplate template,Set<TemplateCapability> inventory,Map<Integer,Integer> preferences){
         var available=Set.copyOf(Objects.requireNonNull(inventory,"Explicit inventory is required"));
+        var choices=Map.copyOf(Objects.requireNonNull(preferences,"Explicit preference map required"));
+        var remaining=new HashSet<>(choices.keySet());
         var steps=new ArrayList<Step>();
         for(var step:template.getOrderedSteps()){
             if(step.isCardio()){
@@ -51,10 +59,19 @@ public class TemplateEquipmentResolver {
                         b.getInstructions(),missing.isEmpty()?Status.AVAILABLE:Status.MISSING_CAPABILITIES,ordered(required),missing)));
             }else{
                 var options=step.options().stream().map(o->evaluate(template,o,available)).toList();
-                var selected=options.stream().filter(o->o.status()==Status.AVAILABLE).findFirst().orElse(null);
+                var preferred=choices.get(step.order());
+                Option selected;
+                if(preferred!=null){
+                    remaining.remove(step.order());
+                    var option=options.stream().filter(o->o.optionOrder()==preferred).findFirst()
+                            .orElseThrow(()->new BusinessRuleException("Unknown option at step "+step.order()));
+                    // An explicit choice that becomes unavailable must not silently fall back.
+                    selected=option.status()==Status.AVAILABLE?option:null;
+                }else selected=options.stream().filter(o->o.status()==Status.AVAILABLE).findFirst().orElse(null);
                 steps.add(new Step(step.order(),selected,options,null));
             }
         }
+        if(!remaining.isEmpty())throw new BusinessRuleException("Preferences refer to unknown or cardio steps: "+new TreeSet<>(remaining));
         var blocked=steps.stream().filter(s->!s.available()).map(Step::order).toList();
         var circuits=template.getCircuits().stream().map(c->new Circuit(c.getName(),c.getFirstExerciseOrder(),
                 c.getLastExerciseOrder(),c.getRounds(),c.getTransitionRestSeconds(),c.getRoundRestSeconds(),c.getInstructions())).toList();

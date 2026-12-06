@@ -5038,3 +5038,21 @@ body.resting .toast-region { bottom: 190px; }
 .template-muscle-row{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid #e4ece5;padding:7px 0;font-size:12px;}
 .template-muscle-row small{color:#397758;font-size:10px;}
 @media(max-width:680px){#template-selector-dialog[open]{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);}.template-selector-content{padding:12px;}.template-detail-layout{grid-template-columns:1fr;}.template-library-card,.template-choice{padding:11px;}.template-choice-grid{grid-template-columns:1fr;}.template-anatomy{height:200px;}}
+
+/* Template equipment: explicit capability checkboxes and independent option choices. */
+.template-adapt-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:15px 0;}
+.template-adapt-actions>span{font-size:12px;color:#65776b;}
+.template-inventory-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.template-inventory-grid fieldset{margin:0;min-width:0;border:1px solid #d5e5d9;border-radius:12px;padding:12px;background:#fff;}
+.template-inventory-grid legend{font-size:13px;font-weight:650;color:#184d36;padding:0 6px;}
+.template-capability{display:flex;align-items:flex-start;gap:9px;padding:7px 0;font-size:13px;color:#31543f;cursor:pointer;}
+.template-capability input[type=checkbox]{width:17px;height:17px;flex:none;margin:1px 0 0;accent-color:#397758;}
+.template-capability span{min-width:0;overflow-wrap:anywhere;}
+.template-compatibility{border:1px solid #d5e5d9;border-radius:12px;padding:14px;margin:12px 0;background:#fff;}
+.template-compatibility h3{margin:0 0 6px;color:#184d36;font-size:15px;}
+.template-compatibility p{font-size:13px;margin:6px 0;}
+.template-compatibility button{margin-top:8px;}
+.template-option-select{display:grid;gap:5px;font-size:12px;margin:10px 0;color:#31543f;}
+.template-option-select select{width:100%;min-width:0;}
+.template-missing{color:#8e501d!important;overflow-wrap:anywhere;}
+@media(max-width:680px){.template-inventory-grid{grid-template-columns:1fr;}.template-adapt-actions .button{width:100%;}}

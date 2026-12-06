@@ -72,4 +72,23 @@ class TemplatePlanGenerationServiceTest {
         verify(plans,never()).save(any(WorkoutPlan.class));
         assertThrows(ResourceNotFoundException.class,()->service.createInitialPlan(99L,"New",null,LocalDate.of(2026,12,6),List.of(selected)));
     }
+
+    @Test void explicitlySelectedAlternativeIsSharedByPreviewAndGeneration(){
+        var template=push();
+        var inventory=Set.of(CHEST_PRESS_MACHINE,FLOOR_SPACE);
+        var report=TemplateValidationService.validate(template,inventory,Map.of(1,2));
+        assertTrue(report.readyForGeneration());
+        assertEquals(2,report.resolution().steps().getFirst().selected().optionOrder());
+        var day=service.materializeDay(new TemplatePlanGenerationService.Selection("push",2,inventory,Map.of(1,2)),1).day();
+        assertEquals("pushUpKneesBodyweight",day.getWorkoutExercises().getFirst().getExerciseVariant().getCode());
+        assertEquals(5,day.getWorkoutExercises().getFirst().getReps());
+        var blocked=TemplateValidationService.validate(template,Set.of(CHEST_PRESS_MACHINE),Map.of(1,2));
+        assertFalse(blocked.readyForGeneration());
+        assertNull(blocked.resolution().steps().getFirst().selected());
+        assertTrue(blocked.issues().stream().anyMatch(i->i.code().equals("PREFERRED_OPTION_UNAVAILABLE")));
+        assertThrows(BusinessRuleException.class,()->service.materializeDay(new TemplatePlanGenerationService.Selection("push",2,Set.of(CHEST_PRESS_MACHINE),Map.of(1,2)),1));
+        assertThrows(BusinessRuleException.class,()->TemplateValidationService.validate(template,inventory,Map.of(1,99)));
+        assertThrows(BusinessRuleException.class,()->TemplateValidationService.validate(template,inventory,Map.of(9,1)));
+        assertEquals(1,TemplateValidationService.validate(template,inventory).resolution().steps().getFirst().selected().optionOrder());
+    }
 }

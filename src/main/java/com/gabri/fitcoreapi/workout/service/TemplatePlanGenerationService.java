@@ -21,10 +21,12 @@ public class TemplatePlanGenerationService {
         this.templates=templates;this.plans=plans;this.users=users;
     }
 
-    public record Selection(String code,int version,Set<TemplateCapability> inventory){
+    public record Selection(String code,int version,Set<TemplateCapability> inventory,Map<Integer,Integer> preferences){
+        public Selection(String code,int version,Set<TemplateCapability> inventory){this(code,version,inventory,Map.of());}
         public Selection {
             if(code==null||code.isBlank()||version<1)throw new IllegalArgumentException("Explicit template code and version required");
             inventory=Set.copyOf(Objects.requireNonNull(inventory,"Explicit inventory is required"));
+            preferences=Map.copyOf(Objects.requireNonNull(preferences,"Explicit preference map required"));
         }
     }
     public record GeneratedDay(WorkoutDay day,TemplateValidationService.Report report) {}
@@ -36,7 +38,7 @@ public class TemplatePlanGenerationService {
         if(dayOrder<1)throw new IllegalArgumentException("Day order must be positive");
         var template=templates.findByCodeAndVersion(selection.code(),selection.version())
                 .orElseThrow(()->new ResourceNotFoundException("Template version not found"));
-        var report=TemplateValidationService.validate(template,selection.inventory());
+        var report=TemplateValidationService.validate(template,selection.inventory(),selection.preferences());
         if(!report.readyForGeneration())
             throw new BusinessRuleException("Template cannot be generated: "+report.issues().stream()
                     .filter(i->i.severity()!=TemplateValidationService.Severity.WARNING)

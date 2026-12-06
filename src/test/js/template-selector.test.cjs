@@ -34,8 +34,23 @@ test('selector loads actual API read-only, preserves manual entry and reuses ana
  assert.match(js,/await api\(templatePath\(owner\)/);
  assert.match(js,/templateCurrent\(epoch,owner\)/);
  assert.match(js,/calculateExerciseMuscles\(work\)/);
- assert.doesNotMatch(js,/method:\s*['"](?:POST|PUT|DELETE|PATCH)['"]/);
+ assert.doesNotMatch(js,/method:\s*['"](?:PUT|DELETE|PATCH)['"]/);
+ assert.equal((js.match(/method:\s*'POST'/g)||[]).length,1);
+ assert.match(js,/\/preview'\s*,\{method:'POST'/);
  assert.doesNotMatch(js,/state\.planDays\s*(?:=|\.push|\.splice)/);
  assert.ok(html.indexOf('template-selector.js')<html.indexOf('src="./app.js"'));
  assert.match(html,/id="template-selector-dialog"/);
+});
+
+test('equipment list is the union of actual options and cardio, not a presumed gym inventory',()=>{
+ const detail={steps:[{options:[{required:['DUMBBELLS','FLAT_BENCH']},{required:['FLOOR_SPACE']}]},{cardio:{required:['SAFE_WALKING_SURFACE']}},{options:[{required:['DUMBBELLS']}]}]};
+ assert.deepEqual(model.requiredCapabilities(detail),['DUMBBELLS','FLAT_BENCH','FLOOR_SPACE','SAFE_WALKING_SURFACE']);
+ assert.deepEqual(model.requiredCapabilities({steps:[]}),[]);
+ assert.deepEqual(model.previewPayload(new Set(['FLOOR_SPACE','DUMBBELLS']),new Map([[3,2],[1,3]])),{
+ inventory:['DUMBBELLS','FLOOR_SPACE'],preferences:[{stepOrder:1,optionOrder:3},{stepOrder:3,optionOrder:2}]});
+ assert.deepEqual(model.previewPayload(new Set(),new Map()),{inventory:[],preferences:[]});
+});
+test('adapted muscle summary uses only chosen slots and counts circuit rounds exactly once',()=>{
+ const r={steps:[{order:1,selected:{variantCode:'alternative',dose:{sets:1}}},{order:2,selected:null},{order:3,cardio:{}},{order:4,selected:{variantCode:'other',dose:{sets:2}}}],circuits:[{firstOrder:1,lastOrder:2,rounds:3}]};
+ assert.deepEqual(model.selectedWork(r),[{code:'alternative',sets:3},{code:'other',sets:2}]);
 });

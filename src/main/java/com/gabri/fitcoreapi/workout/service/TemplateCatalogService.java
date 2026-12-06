@@ -79,10 +79,14 @@ public class TemplateCatalogService {
     }
 
     public Preview preview(String code,int version,Set<TemplateCapability> inventory){
+        return preview(code,version,inventory,Map.of());
+    }
+
+    public Preview preview(String code,int version,Set<TemplateCapability> inventory,Map<Integer,Integer> preferences){
         if(inventory==null||inventory.stream().anyMatch(Objects::isNull))
             throw new BusinessRuleException("Explicit inventory required; use an empty array for no confirmed equipment");
         var t=load(code,version);
-        var report=TemplateValidationService.validate(t,inventory);
+        var report=TemplateValidationService.validate(t,inventory,preferences);
         if(!report.definitionValid())throw new BusinessRuleException("Template definition is not valid for preview");
         return new Preview(summary(t),report.definitionValid(),report.readyForGeneration(),report.issues(),report.resolution());
     }

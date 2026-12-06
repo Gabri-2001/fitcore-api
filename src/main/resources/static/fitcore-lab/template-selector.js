@@ -8,11 +8,14 @@ function duration(min,max){const label=s=>s%60===0?s/60+' min':Math.floor(s/60)+
 function target(dose){return range(dose.min,dose.max)+(dose.unit==='SECONDS'?' s':' reps')+(dose.countingMode==='PER_SIDE'?' / lado':'');}
 function primaryWork(detail){return detail.steps.filter(s=>!s.cardio&&s.options.length).map(s=>({code:s.options[0].variantCode,sets:s.options[0].dose.sets*(detail.circuits.find(c=>s.order>=c.firstOrder&&s.order<=c.lastOrder)?.rounds??1)}));}
 function groups(detail){const result=[];for(const step of detail.steps){const circuit=detail.circuits.find(c=>step.order>=c.firstOrder&&step.order<=c.lastOrder);if(!circuit)result.push({step});else if(step.order===circuit.firstOrder)result.push({circuit,steps:detail.steps.filter(s=>s.order>=circuit.firstOrder&&s.order<=circuit.lastOrder)});}return result;}
-const api=Object.freeze({categories,filter,range,duration,target,primaryWork,groups});
+function requiredCapabilities(detail){return [...new Set(detail.steps.flatMap(s=>s.cardio?s.cardio.required:s.options.flatMap(o=>o.required)))].sort();}
+function selectedWork(resolution){return resolution.steps.filter(s=>s.selected).map(s=>({code:s.selected.variantCode,sets:s.selected.dose.sets*(resolution.circuits.find(c=>s.order>=c.firstOrder&&s.order<=c.lastOrder)?.rounds??1)}));}
+function previewPayload(inventory,preferences){return {inventory:[...new Set(inventory)].sort(),preferences:[...preferences.entries()].sort((a,b)=>a[0]-b[0]).map(([stepOrder,optionOrder])=>({stepOrder,optionOrder}))};}
+const api=Object.freeze({categories,filter,range,duration,target,primaryWork,groups,requiredCapabilities,selectedWork,previewPayload});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.FitCoreTemplateSelector=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
-const templateSelector={epoch:0,owner:null,mode:'choice',items:[],filter:'ALL',query:'',detail:null,last:null};
+const templateSelector={epoch:0,owner:null,mode:'choice',items:[],filter:'ALL',query:'',detail:null,last:null,inventory:new Set(),preferences:new Map(),preview:null};
 const templateCategoryLabels={ALL:'Todas',STRENGTH:'Fuerza',CONDITIONING:'Circuitos',MIXED:'Mixto',CARDIO:'Cardio',MOBILITY:'Movilidad',REST:'Descanso'};
 const templateCardioNames={WALK:'Caminata',RUN:'Carrera',TRAIL_RUN:'Carrera por montaña',TREADMILL_WALK:'Caminata en cinta',TREADMILL_RUN:'Carrera en cinta',BIKE:'Bicicleta',STATIONARY_BIKE:'Bicicleta estática'};
 const templatePhaseNames={WARM_UP:'Calentamiento',MAIN:'Actividad principal',COOL_DOWN:'Vuelta a la calma'};
@@ -23,7 +26,7 @@ function templatePath(owner){return '/api/users/'+encodeURIComponent(owner)+'/wo
 function templateTitle(title,subtitle,back){$('template-selector-title').textContent=title;$('template-selector-subtitle').textContent=subtitle;$('template-selector-back').hidden=!back;}
 function openTemplateSelector(){
     syncPlanEditor();
-    Object.assign(templateSelector,{epoch:templateSelector.epoch+1,owner:state.auth?.userId,mode:'choice',items:[],filter:'ALL',query:'',detail:null,last:null});
+    Object.assign(templateSelector,{epoch:templateSelector.epoch+1,owner:state.auth?.userId,mode:'choice',items:[],filter:'ALL',query:'',detail:null,last:null,inventory:new Set(),preferences:new Map(),preview:null});
     renderTemplateChoice();
     templateDialog().showModal();
 }
@@ -69,7 +72,7 @@ function renderTemplateCards(){
 }
 async function loadTemplateDetail(code,version){
     const owner=templateSelector.owner,epoch=++templateSelector.epoch;
-    templateSelector.mode='detail';templateSelector.last={code,version};templateSelector.detail=null;
+    templateSelector.mode='detail';templateSelector.last={code,version};templateSelector.detail=null;templateSelector.preferences=new Map();templateSelector.preview=null;
     templateTitle('Detalle de plantilla','Consultando prescripciones…',true);
     $('template-selector-content').innerHTML='<p class="template-state" role="status">Cargando detalle…</p>';
     try{
@@ -94,10 +97,10 @@ function renderTemplateDetail(detail){
     const t=detail.template;
     templateTitle(t.name,'Principiante · Versión '+t.version,true);
     const groups=FitCoreTemplateSelector.groups(detail);
-    $('template-selector-content').innerHTML='<div class="template-detail-layout"><section class="template-detail-main"><p class="template-description">'+escapeHtml(t.description||'')+'</p><div class="template-detail-metrics"><span><strong>'+t.exerciseCount+'</strong> ejercicios</span><span><strong>'+t.plannedExerciseSets+'</strong> series</span><span><strong>'+t.alternativeCount+'</strong> alternativas</span></div><h3>Sesión planificada</h3>'+(groups.length?groups.map(g=>g.step?templateStepMarkup(g.step):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><div><strong>'+escapeHtml(g.circuit.name)+'</strong><small>'+g.circuit.rounds+' rondas · '+g.steps.length+' estaciones</small></div></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateStepMarkup(s,true)).join('')+'</section>').join(''):'<p class="template-state">Día de recuperación. Sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div><p class="template-review-note">Vista de las opciones principales; el material no está confirmado.</p></aside></div><p class="template-review-note">Plantilla en revisión profesional. La configuración de equipamiento y la incorporación al plan se habilitarán en una fase posterior.</p>';
+    $('template-selector-content').innerHTML='<div class="template-detail-layout"><section class="template-detail-main"><p class="template-description">'+escapeHtml(t.description||'')+'</p><div class="template-detail-metrics"><span><strong>'+t.exerciseCount+'</strong> ejercicios</span><span><strong>'+t.plannedExerciseSets+'</strong> series</span><span><strong>'+t.alternativeCount+'</strong> alternativas</span></div><h3>Sesión planificada</h3>'+(groups.length?groups.map(g=>g.step?templateStepMarkup(g.step):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><div><strong>'+escapeHtml(g.circuit.name)+'</strong><small>'+g.circuit.rounds+' rondas · '+g.steps.length+' estaciones</small></div></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateStepMarkup(s,true)).join('')+'</section>').join(''):'<p class="template-state">Día de recuperación. Sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div><p class="template-review-note">Vista de las opciones principales; el material no está confirmado.</p></aside></div><p class="template-review-note">Plantilla en revisión profesional. Confirma el equipamiento para adaptar la sesión. La incorporación al plan se habilitará en la siguiente fase.</p><div class="template-adapt-actions"><button type="button" class="button button-primary" data-template-action="equipment">Configurar equipamiento y alternativas</button></div>';
 }
-async function renderTemplateAnatomy(detail,epoch,owner){
-    const work=FitCoreTemplateSelector.primaryWork(detail);
+async function renderTemplateAnatomy(detail,epoch,owner,resolution=null){
+    const work=resolution?FitCoreTemplateSelector.selectedWork(resolution):FitCoreTemplateSelector.primaryWork(detail);
     const result=await calculateExerciseMuscles(work);
     if(!templateCurrent(epoch,owner)||templateSelector.detail!==detail)return;
     const stage=$('template-anatomy'),caption=$('template-anatomy-caption'),list=$('template-muscle-list');
@@ -106,7 +109,7 @@ async function renderTemplateAnatomy(detail,epoch,owner){
     const svg=makePlanMuscleSvg(result,'day');
     if(svg){stage.replaceChildren(svg);requestAnimationFrame(()=>{if(templateCurrent(epoch,owner)&&stage.contains(svg))fitPlanDayMuscleSvg(svg,stage);});}
     else stage.hidden=true;
-    caption.textContent=result.failed?'Resumen parcial: faltan activaciones de algunos ejercicios.':'Activaciones previstas de las opciones principales.';
+    caption.textContent=result.failed?'Resumen parcial: faltan activaciones de algunos ejercicios.':resolution?(resolution.fullyAvailable?'Activaciones previstas de las opciones seleccionadas.':'Resumen parcial de las opciones compatibles.'):'Activaciones previstas de las opciones principales.';
     list.innerHTML=result.data.slice(0,6).map(m=>'<div class="template-muscle-row"><span>'+escapeHtml(m.name)+'</span><small>'+ (m.role==='PRIMARY'?'Principal':'Secundario')+'</small></div>').join('');
 }
 function bindTemplateSelector(){
@@ -114,16 +117,104 @@ function bindTemplateSelector(){
     dialog.addEventListener('close',()=>{templateSelector.epoch++;templateSelector.detail=null;});
     dialog.querySelectorAll('[data-template-close]').forEach(b=>b.addEventListener('click',()=>dialog.close()));
     $('template-selector-back').addEventListener('click',()=>{
-        if(templateSelector.mode==='detail'){templateSelector.epoch++;templateSelector.detail=null;renderTemplateLibrary();}
+        if(templateSelector.mode==='equipment'&&templateSelector.detail){templateSelector.epoch++;templateSelector.preview=null;templateSelector.mode='detail';renderTemplateDetail(templateSelector.detail);void renderTemplateAnatomy(templateSelector.detail,templateSelector.epoch,templateSelector.owner);}
+        else if(templateSelector.mode==='detail'){templateSelector.epoch++;templateSelector.detail=null;renderTemplateLibrary();}
         else renderTemplateChoice();
     });
     content.addEventListener('input',event=>{if(event.target.id==='template-search'){templateSelector.query=event.target.value;renderTemplateCards();}});
+    content.addEventListener('change',event=>{
+        const el=event.target;
+        if(templateSelector.mode!=='equipment'||state.auth?.userId!==templateSelector.owner)return;
+        if(el.matches('[data-template-capability]')){
+            if(el.checked)templateSelector.inventory.add(el.value);else templateSelector.inventory.delete(el.value);
+            invalidateTemplatePreview();
+        }else if(el.matches('[data-template-option]')){
+            const step=Number(el.dataset.templateOption);
+            if(el.value==='auto')templateSelector.preferences.delete(step);else templateSelector.preferences.set(step,Number(el.value));
+            void requestTemplatePreview();
+        }
+    });
     content.addEventListener('click',event=>{
         const b=event.target.closest('button');if(!b)return;
         if(b.dataset.templateAction==='manual'){dialog.close();openPlanNewDayDialog();return;}
+        if(b.dataset.templateAction==='equipment'){renderTemplateEquipment();return;}
+        if(b.dataset.templateAction==='evaluate'){void requestTemplatePreview();return;}
+        if(b.dataset.templateAction==='reset-preferences'){templateSelector.preferences.clear();void requestTemplatePreview();return;}
         if(b.dataset.templateAction==='library'){void loadTemplateLibrary();return;}
         if(b.dataset.templateAction==='retry-detail'&&templateSelector.last){void loadTemplateDetail(templateSelector.last.code,templateSelector.last.version);return;}
         if(b.dataset.templateFilter){templateSelector.filter=b.dataset.templateFilter;renderTemplateCards();return;}
         if(b.dataset.templateCode){void loadTemplateDetail(b.dataset.templateCode,Number(b.dataset.templateVersion));}
     });
+}
+
+const templateCapabilityGroups=[
+ ['Espacio y apoyos',{FLOOR_SPACE:'Espacio cómodo en el suelo',STANDING_SPACE:'Espacio seguro de pie',WALL:'Pared estable',STABLE_SEAT:'Asiento estable',STABLE_HAND_SUPPORT:'Apoyo estable para las manos',ANKLE_ANCHOR:'Anclaje de tobillo'}],
+ ['Pesos libres y bancos',{DUMBBELLS:'Mancuernas',EZ_BAR:'Barra Z',COMPATIBLE_WEIGHT_PLATES:'Discos compatibles',FLAT_BENCH:'Banco plano',INCLINE_BENCH:'Banco inclinado'}],
+ ['Máquinas de musculación',{CHEST_PRESS_MACHINE:'Press de pecho',INCLINE_CHEST_PRESS_MACHINE:'Press de pecho inclinado',SHOULDER_PRESS_MACHINE:'Press de hombros',LATERAL_RAISE_MACHINE:'Elevaciones laterales',REAR_DELT_MACHINE:'Deltoides posteriores',NEUTRAL_ROW_MACHINE:'Remo neutro',SELECTORIZED_LEG_PRESS:'Prensa selectorizada',PLATE_LOADED_LEG_PRESS:'Prensa de discos',SEATED_LEG_CURL_MACHINE:'Curl femoral sentado',PRONE_LEG_CURL_MACHINE:'Curl femoral tumbado',LEG_EXTENSION_MACHINE:'Extensión de piernas',HIP_THRUST_MACHINE:'Hip thrust',CALF_RAISE_MACHINE:'Gemelos de pie'}],
+ ['Poleas y accesorios',{HIGH_CABLE:'Polea alta',LOW_CABLE:'Polea baja',LAT_PULLDOWN_STATION:'Estación de jalón',NEUTRAL_PULLDOWN_HANDLE:'Agarre neutro de jalón',PULLDOWN_BAR:'Barra de jalón',SEATED_CABLE_ROW_STATION:'Estación de remo sentado',NEUTRAL_ROW_HANDLE:'Agarre neutro de remo',ROPE_ATTACHMENT:'Cuerda de polea',STRAIGHT_BAR_ATTACHMENT:'Barra recta de polea',PULL_UP_BAR:'Barra de dominadas',PARALLEL_BARS:'Barras paralelas',CAPTAINS_CHAIR:'Silla romana'}],
+ ['Bandas',{RESISTANCE_BAND:'Banda elástica',SECURE_LOW_BAND_ANCHOR:'Anclaje bajo seguro para banda'}],
+ ['Cardio',{SAFE_WALKING_SURFACE:'Superficie segura para caminar',SAFE_RUNNING_SURFACE:'Superficie segura para correr',SAFE_TRAIL:'Sendero seguro',TREADMILL:'Cinta de correr',OUTDOOR_BIKE:'Bicicleta exterior',STATIONARY_BIKE:'Bicicleta estática'}]
+];
+const templateCapabilityLabels=Object.assign({},...templateCapabilityGroups.map(g=>g[1]));
+function templateCapabilityLabel(code){return templateCapabilityLabels[code]||code;}
+function renderTemplateEquipment(){
+    const detail=templateSelector.detail;
+    if(!detail||state.auth?.userId!==templateSelector.owner)return;
+    templateSelector.epoch++;templateSelector.mode='equipment';templateSelector.preview=null;
+    templateTitle('Adaptar '+detail.template.name,'Confirma el material y los apoyos que realmente puedes utilizar.',true);
+    const relevant=FitCoreTemplateSelector.requiredCapabilities(detail);
+    const remaining=new Set(relevant);
+    const groups=templateCapabilityGroups.map(([name,labels])=>[name,Object.keys(labels).filter(k=>remaining.delete(k))]);
+    if(remaining.size)groups.push(['Otros requisitos',[...remaining]]);
+    const check=k=>'<label class="template-capability"><input type="checkbox" data-template-capability value="'+escapeHtml(k)+'" '+(templateSelector.inventory.has(k)?'checked':'')+'><span>'+escapeHtml(templateCapabilityLabel(k))+'</span></label>';
+    $('template-selector-content').innerHTML='<p class="template-description">Solo se muestran requisitos de esta plantilla y sus alternativas. No se presupone que dispongas de material por entrenar en un gimnasio o en casa. Confirma los elementos que sean adecuados y seguros.</p><div class="template-inventory-grid">'+(relevant.length?groups.filter(g=>g[1].length).map(([name,keys])=>'<fieldset><legend>'+escapeHtml(name)+'</legend>'+keys.map(check).join('')+'</fieldset>').join(''):'<p>Esta plantilla no exige equipamiento.</p>')+'</div><div class="template-adapt-actions"><span id="template-inventory-count"></span><button type="button" class="button button-primary" data-template-action="evaluate">Adaptar plantilla</button></div><div id="template-equipment-result" aria-live="polite"></div><p class="template-review-note">Selección temporal de esta ventana. No se guarda un perfil de equipamiento ni se modifica tu plan.</p>';
+    invalidateTemplatePreview();
+}
+function invalidateTemplatePreview(){
+    templateSelector.epoch++;templateSelector.preview=null;
+    const relevant=FitCoreTemplateSelector.requiredCapabilities(templateSelector.detail);
+    $('template-inventory-count').textContent=relevant.filter(k=>templateSelector.inventory.has(k)).length+' de '+relevant.length+' requisitos confirmados';
+    $('template-equipment-result').innerHTML='<p class="template-state">Pulsa Adaptar plantilla para evaluar la selección'+(templateSelector.preferences.size?' y las preferencias manuales conservadas':'')+'.</p>';
+}
+async function requestTemplatePreview(){
+    const detail=templateSelector.detail,owner=templateSelector.owner;
+    if(!detail||state.auth?.userId!==owner||templateSelector.mode!=='equipment')return;
+    const epoch=++templateSelector.epoch;
+    templateSelector.preview=null;
+    const payload=FitCoreTemplateSelector.previewPayload(templateSelector.inventory,templateSelector.preferences);
+    $('template-equipment-result').innerHTML='<p class="template-state" role="status">Evaluando equipamiento y alternativas…</p>';
+    try{
+        const t=detail.template;
+        const result=await api(templatePath(owner)+'/'+encodeURIComponent(t.code)+'/versions/'+encodeURIComponent(t.version)+'/preview',{method:'POST',body:JSON.stringify(payload)});
+        if(!templateCurrent(epoch,owner)||templateSelector.detail!==detail)return;
+        templateSelector.preview=result;
+        renderTemplateEquipmentResult(detail,result);
+        void renderTemplateAnatomy(detail,epoch,owner,result.resolution);
+    }catch(error){
+        if(templateCurrent(epoch,owner))$('template-equipment-result').innerHTML='<p class="template-state" role="alert">'+escapeHtml(error.message||'No se pudo evaluar la plantilla')+'</p><button type="button" class="button button-secondary" data-template-action="evaluate">Reintentar</button>';
+    }
+}
+function templateMissing(missing){return missing.length?'<small class="template-missing">Falta: '+escapeHtml(missing.map(templateCapabilityLabel).join(', '))+'</small>':'';}
+function templateResolvedStep(step,detail,station=false){
+    const original=detail.steps.find(s=>s.order===step.order);
+    if(step.cardio){
+        const c=step.cardio;
+        return '<article class="template-step"><span class="template-step-number">'+step.order+'</span><div><strong>'+escapeHtml(templateCardioNames[c.modality]||c.modality)+'</strong><small>'+escapeHtml(templatePhaseNames[c.phase]||c.phase)+' · '+escapeHtml(FitCoreTemplateSelector.duration(c.minSeconds,c.maxSeconds))+'</small><small>'+ (c.status==='AVAILABLE'?'Compatible':'No disponible')+'</small>'+templateMissing(c.missing)+plannedCueMarkup(c.instructions,null)+'</div></article>';
+    }
+    const label=o=>{const x=original.options.find(v=>v.optionOrder===o.optionOrder);return x?.variantName||x?.exerciseName||o.variantCode;};
+    const preferred=templateSelector.preferences.get(step.order);
+    const chosen=step.selected;
+    const options=step.options.map(o=>'<option value="'+o.optionOrder+'" '+(preferred===o.optionOrder?'selected':'')+' '+(o.status!=='AVAILABLE'&&preferred!==o.optionOrder?'disabled':'')+'>'+escapeHtml(label(o)+(o.status==='AVAILABLE'?'':' · No disponible'))+'</option>').join('');
+    return '<article class="template-step"><span class="template-step-number">'+step.order+'</span><div>'+ (chosen?templateOptionMarkup({...chosen,variantName:label(chosen)},station):'<strong class="template-missing">Sin opción seleccionada compatible</strong>')+
+        '<label class="template-option-select">Selección de ejercicio<select data-template-option="'+step.order+'"><option value="auto" '+(preferred==null?'selected':'')+'>Automática · primera compatible</option>'+options+'</select></label>'+
+        '<details class="template-alternatives"><summary>Disponibilidad de opciones</summary>'+step.options.map(o=>'<div class="template-option"><strong>'+escapeHtml(label(o))+'</strong><small>'+escapeHtml(FitCoreTemplateSelector.target(o.dose))+' · '+(o.status==='AVAILABLE'?'Compatible':'No disponible')+'</small>'+templateMissing(o.missing)+plannedCueMarkup(o.rationale,o.requirementNotes)+'</div>').join('')+'</details></div></article>';
+}
+function renderTemplateEquipmentResult(detail,result){
+    const r=result.resolution,blocked=r.blockedOrders.length;
+    const groups=FitCoreTemplateSelector.groups(r);
+    const issues=result.issues.filter(i=>i.severity!=='ERROR').map(i=>{
+        const msg={EQUIPMENT_UNAVAILABLE:'Material no disponible',PREFERRED_OPTION_UNAVAILABLE:'La alternativa elegida ya no está disponible. Selecciona otra opción o vuelve al modo automático.',DUPLICATE_SELECTED_VARIANT:'El mismo ejercicio se ha seleccionado dos veces. Elige otra alternativa.',VARIANT_REUSED:'Hay variantes reutilizadas entre posiciones.'}[i.code]||'Revisión recomendada: '+i.code;
+        return '<p class="template-review-note">'+(i.step!=null?'Paso '+i.step+' · ':'')+escapeHtml(msg)+'</p>';
+    }).join('');
+    $('template-equipment-result').innerHTML='<section class="template-compatibility"><h3>'+ (result.readyForGeneration?'Equipamiento compatible':'Plantilla pendiente de resolver')+'</h3><p>'+ (r.steps.length-blocked)+' de '+r.steps.length+' posiciones disponibles'+(result.readyForGeneration?'':' · No se puede generar todavía')+'</p>'+issues+'<button type="button" class="button button-secondary" data-template-action="reset-preferences">Restablecer selección automática</button></section><div class="template-detail-layout"><section>'+ (groups.length?groups.map(g=>g.step?templateResolvedStep(g.step,detail):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><strong>'+escapeHtml(g.circuit.name)+' · '+g.circuit.rounds+' rondas</strong></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateResolvedStep(s,detail,true)).join('')+'</section>').join(''):'<p>Día de descanso sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular adaptado</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div></aside></div><p class="template-review-note">La compatibilidad del material no garantiza la idoneidad física. Plantilla pendiente de revisión profesional. Incorporación al plan aún no habilitada.</p>';
 }

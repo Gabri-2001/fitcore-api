@@ -32,7 +32,10 @@ public class WorkoutTemplateController {
         return catalog.detail(code,parseVersion(version));
     }
 
-    public record PreviewRequest(List<String> inventory) {}
+    public record OptionPreference(Integer stepOrder,Integer optionOrder) {}
+    public record PreviewRequest(List<String> inventory,List<OptionPreference> preferences) {
+        public PreviewRequest(List<String> inventory){this(inventory,null);}
+    }
     @PostMapping("/{code}/versions/{version}/preview")
     @Operation(summary="Evaluate template against explicit inventory; no saved plan is created")
     public TemplateCatalogService.Preview preview(@PathVariable Long userId,@PathVariable String code,
@@ -45,7 +48,17 @@ public class WorkoutTemplateController {
             var capability=parse(TemplateCapability.class,item,"inventory capability");
             if(!inventory.add(capability))throw new BusinessRuleException("Duplicate inventory capability: "+item);
         }
-        return catalog.preview(code,parseVersion(version),inventory);
+        var preferences=new HashMap<Integer,Integer>();
+        if(request.preferences()!=null){
+            if(request.preferences().size()>100)throw new BusinessRuleException("Too many option preferences");
+            for(var pref:request.preferences()){
+                if(pref==null||pref.stepOrder()==null||pref.optionOrder()==null||pref.stepOrder()<1||pref.optionOrder()<1)
+                    throw new BusinessRuleException("Invalid option preference");
+                if(preferences.putIfAbsent(pref.stepOrder(),pref.optionOrder())!=null)
+                    throw new BusinessRuleException("Duplicate preference for step "+pref.stepOrder());
+            }
+        }
+        return catalog.preview(code,parseVersion(version),inventory,preferences);
     }
 
     @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,

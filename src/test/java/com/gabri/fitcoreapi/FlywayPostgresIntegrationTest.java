@@ -629,6 +629,38 @@ class FlywayPostgresIntegrationTest {
         templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base+"/fitcore-beginner-conditioning/versions/1")
                 .header("Authorization",bearer))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        var pushPreview=base+"/fitcore-beginner-push/versions/2/preview";
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(pushPreview)
+                .header("Authorization",bearer).contentType("application/json")
+                .content("""
+                    {"inventory":["CHEST_PRESS_MACHINE","FLOOR_SPACE"],"preferences":[{"stepOrder":1,"optionOrder":3}]}
+                    """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.resolution.steps[0].selected.variantCode").value("pushUpKneesBodyweight"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.resolution.steps[0].selected.dose.min").value(5));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(pushPreview)
+                .header("Authorization",bearer).contentType("application/json")
+                .content("""
+                    {"inventory":["CHEST_PRESS_MACHINE"],"preferences":[{"stepOrder":1,"optionOrder":3}]}
+                    """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.resolution.steps[0].selected").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForGeneration").value(false));
+        for(String body:java.util.List.of(
+                "{\"inventory\":[],\"preferences\":[{\"stepOrder\":1,\"optionOrder\":99}]}",
+                "{\"inventory\":[],\"preferences\":[{\"stepOrder\":1,\"optionOrder\":1},{\"stepOrder\":1,\"optionOrder\":2}]}",
+                "{\"inventory\":[],\"preferences\":[{\"stepOrder\":0,\"optionOrder\":1}]}",
+                "{\"inventory\":[],\"preferences\":[{\"stepOrder\":9,\"optionOrder\":1}]}")){
+            templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(pushPreview)
+                    .header("Authorization",bearer).contentType("application/json").content(body))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        }
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(base+"/fitcore-beginner-cardio/versions/2/preview")
+                .header("Authorization",bearer).contentType("application/json")
+                .content("""
+                    {"inventory":["SAFE_WALKING_SURFACE"],"preferences":[{"stepOrder":1,"optionOrder":1}]}
+                    """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
         assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
     }
 
