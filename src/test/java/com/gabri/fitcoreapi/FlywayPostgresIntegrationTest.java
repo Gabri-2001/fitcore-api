@@ -2171,4 +2171,56 @@ class FlywayPostgresIntegrationTest {
         org.junit.jupiter.api.Assertions.assertFalse(partial.noDetectedMissingMuscleMappings());
         org.junit.jupiter.api.Assertions.assertTrue(partial.cardioOverlaps().isEmpty());
     }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService weeklyValidator;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void weeklyValidationCombinesExactSelectionsTimeAndUserConstraints() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var code="fitcore-beginner-week-strength-endurance";
+        var unrestricted=com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Constraints.unrestricted();
+        var report=weeklyValidator.validate(code,1,all,java.util.Map.of(),unrestricted);
+        org.junit.jupiter.api.Assertions.assertTrue(report.readyForGeneration());
+        org.junit.jupiter.api.Assertions.assertFalse(report.approvedForPublication());
+        assertEquals(7,report.result().duration().days().size());
+        assertEquals(new com.gabri.fitcoreapi.workout.service.WeeklyTrainingAnalysis.Range(1200,1800),
+                report.result().duration().days().get(1).estimate().seconds());
+        assertEquals(0,report.result().duration().days().get(2).estimate().seconds().max());
+        var tight=new com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Constraints(
+                java.util.Set.of(1,2,3,4,6,7),java.util.Map.of(2,25,5,19),1,null);
+        var constrained=weeklyValidator.validate(code,1,all,java.util.Map.of(),tight);
+        org.junit.jupiter.api.Assertions.assertFalse(constrained.readyForGeneration());
+        for(var expected:java.util.List.of("DAY_UNAVAILABLE","SESSION_ESTIMATED_MIN_EXCEEDS_BUDGET",
+                "SESSION_ESTIMATED_MAX_EXCEEDS_BUDGET","WEEK_ESTIMATED_MIN_EXCEEDS_BUDGET","LOWER_BODY_AND_CARDIO"))
+            org.junit.jupiter.api.Assertions.assertTrue(constrained.issues().stream().anyMatch(i->i.code().equals(expected)),expected);
+        var alternate=weeklyValidator.validate(code,1,all,java.util.Map.of(4,java.util.Map.of(5,3)),unrestricted);
+        assertEquals(report.result().duration().days().getFirst().estimate(),alternate.result().duration().days().getFirst().estimate());
+        org.junit.jupiter.api.Assertions.assertTrue(alternate.result().duration().days().get(3).estimate().seconds().min()
+                >report.result().duration().days().get(3).estimate().seconds().min());
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var partial=weeklyValidator.validate("fitcore-beginner-week-conditioning",1,home,java.util.Map.of(),unrestricted);
+        org.junit.jupiter.api.Assertions.assertFalse(partial.readyForGeneration());
+        org.junit.jupiter.api.Assertions.assertFalse(partial.result().duration().complete());
+        org.junit.jupiter.api.Assertions.assertNull(partial.result().duration().days().get(2).estimate());
+        assertEquals(2,partial.result().analysis().includedActiveDays());
+        org.junit.jupiter.api.Assertions.assertTrue(partial.issues().stream().anyMatch(i->i.code().equals("EQUIPMENT_UNAVAILABLE")&&i.dayIndex()==3));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void allSeededWeeksAreTechnicallyReadyButNotPublishedWithFullEquipment() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        for(String suffix:java.util.List.of("full-body-2","full-body-3","upper-lower-4","strength-endurance","conditioning","cardio-mobility")) {
+            var r=weeklyValidator.validate("fitcore-beginner-week-"+suffix,1,all,java.util.Map.of(),
+                    com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Constraints.unrestricted());
+            org.junit.jupiter.api.Assertions.assertTrue(r.readyForGeneration(),suffix+": "+r.issues());
+            org.junit.jupiter.api.Assertions.assertFalse(r.approvedForPublication(),suffix);
+            org.junit.jupiter.api.Assertions.assertTrue(r.result().duration().complete(),suffix);
+            assertEquals(r.result().duration().includedSeconds().min(),r.result().duration().days().stream()
+                    .mapToLong(d->d.estimate().seconds().min()).sum());
+        }
+    }
 }

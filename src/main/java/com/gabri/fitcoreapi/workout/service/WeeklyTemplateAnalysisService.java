@@ -24,7 +24,9 @@ public class WeeklyTemplateAnalysisService {
 
     public record DaySelectionReport(int dayIndex, TemplateValidationService.Report report) {}
     public record Result(String code, int version, List<DaySelectionReport> selections,
-                         WeeklyTrainingAnalysis.Report analysis) {}
+                         WeeklyTrainingAnalysis.Report analysis, SessionDurationEstimator.WeekEstimate duration,
+                         WorkoutDayTemplate.ExperienceLevel experienceLevel, Set<WorkoutWeekTemplate.ProgramGoal> goals,
+                         WorkoutWeekTemplate.ReviewStatus reviewStatus, WorkoutWeekTemplate.PublicationStatus publicationStatus) {}
     private record Selected(int order, WorkoutTemplateExercise option, int effectiveSets, boolean circuit) {}
     private record ResolvedDay(int index, WorkoutDayType type, boolean included, List<Selected> exercises,
                                List<WeeklyTrainingAnalysis.CardioDose> cardio) {}
@@ -47,6 +49,7 @@ public class WeeklyTemplateAnalysisService {
         var resolved=new ArrayList<ResolvedDay>();
         var reports=new ArrayList<DaySelectionReport>();
         var selectedIds=new TreeSet<Long>();
+        var durations=new ArrayList<SessionDurationEstimator.DayEstimate>();
         for(var slot:week.getDays()) {
             var day=slot.getDayTemplate();
             var report=TemplateValidationService.validate(day,available,preferences.getOrDefault(slot.getDayIndex(),Map.of()));
@@ -55,10 +58,12 @@ public class WeeklyTemplateAnalysisService {
                 // Exclude the whole non-executable occurrence. This avoids counting incomplete circuits
                 // or duplicate selections as if they were a valid prescription.
                 resolved.add(new ResolvedDay(slot.getDayIndex(),day.getDayType(),false,List.of(),List.of()));
+                durations.add(new SessionDurationEstimator.DayEstimate(slot.getDayIndex(),null));
                 continue;
             }
             var options=new ArrayList<Selected>();
             var cardio=new ArrayList<WeeklyTrainingAnalysis.CardioDose>();
+            var timing=new ArrayList<SessionDurationEstimator.ExerciseTiming>();
             for(var block:day.getExecutionBlocks()) {
                 for(var step:block.steps()) {
                     if(step.isCardio()) {
@@ -73,10 +78,16 @@ public class WeeklyTemplateAnalysisService {
                         int sets=block.isCircuit()?block.circuit().getRounds():option.getPrescription().getSets();
                         options.add(new Selected(step.order(),option,sets,block.isCircuit()));
                         selectedIds.add(option.getVariant().getId());
+                        var p=option.getPrescription();
+                        timing.add(new SessionDurationEstimator.ExerciseTiming(sets,p.getUnit(),p.getTargetMin(),p.getTargetMax(),
+                                p.getCountingMode(),p.getRestSeconds(),SessionDurationEstimator.restCategory(option.getVariant().getExercise().getMovementPattern()),
+                                block.isCircuit()?block.circuit().getFirstExerciseOrder():null));
                     }
                 }
             }
             resolved.add(new ResolvedDay(slot.getDayIndex(),day.getDayType(),true,List.copyOf(options),List.copyOf(cardio)));
+            long circuitRest=day.getCircuits().stream().mapToLong(WorkoutTemplateCircuit::getPlannedRestSeconds).reduce(0L,Math::addExact);
+            durations.add(new SessionDurationEstimator.DayEstimate(slot.getDayIndex(),SessionDurationEstimator.estimate(timing,cardio,circuitRest)));
         }
 
         // Load selected mappings once; never fetch or count unselected alternatives.
@@ -98,6 +109,7 @@ public class WeeklyTemplateAnalysisService {
             }).toList();
             input.add(new WeeklyTrainingAnalysis.DayInput(day.index(),day.type(),day.included(),exercises,day.cardio()));
         }
-        return new Result(week.getCode(),week.getVersion(),List.copyOf(reports),WeeklyTrainingAnalysis.analyze(input));
+        return new Result(week.getCode(),week.getVersion(),List.copyOf(reports),WeeklyTrainingAnalysis.analyze(input),
+                SessionDurationEstimator.week(durations),week.getExperienceLevel(),week.getGoals(),week.getReviewStatus(),week.getPublicationStatus());
     }
 }
