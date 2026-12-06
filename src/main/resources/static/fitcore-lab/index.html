@@ -703,7 +703,8 @@
                         </button>
                         <button id="session-complete" class="button button-primary finish-session" disabled>Terminar</button>
                     </div>
-                    <div class="section-heading session-list-heading"><div><p class="eyebrow">REGISTRO</p><h2>Ejercicios realizados</h2><p>Cada serie se guarda en la API y puede editarse durante la sesión.</p></div><div class="button-row"><button id="session-refresh" class="icon-button" aria-label="Recargar sesión">↻</button><button id="open-exercise-picker" class="button button-secondary" disabled>+ Añadir ejercicio</button></div></div>
+                    <div class="section-heading session-list-heading"><div><p class="eyebrow">REGISTRO</p><h2>Actividades de la sesión</h2><p>Registra los resultados reales de cada actividad.</p></div><div class="button-row"><button id="session-add-cardio" class="button button-secondary" type="button" disabled hidden>+ Añadir cardio</button><button id="session-refresh" class="icon-button" aria-label="Recargar sesión">↻</button><button id="open-exercise-picker" class="button button-secondary" disabled>+ Añadir ejercicio</button></div></div>
+                    <section id="session-cardio-section" class="session-cardio-section" aria-labelledby="session-cardio-heading" hidden><div class="session-cardio-section-head"><div><p class="eyebrow">RESISTENCIA</p><h3 id="session-cardio-heading">Cardio</h3></div><div id="session-cardio-summary" class="session-cardio-summary" aria-live="polite"></div></div><div id="session-cardio-list" class="session-cardio-list"></div></section>
                     <div id="session-exercises" class="session-exercises"><div class="empty-state large">Inicia una sesión para registrar ejercicios y series.</div></div>
                 </div>
             </div>
@@ -1239,6 +1240,25 @@
     <div class="muscle-dialog-layout"><div id="session-muscle-map" class="session-muscle-map"><div class="map-loader">Preparando mapa…</div></div><div><div class="map-legend compact"><span><i class="primary"></i>Primario</span><span><i class="secondary"></i>Secundario</span></div><div id="session-muscle-list" class="session-muscle-list"></div></div></div>
     <div class="dialog-actions"><button class="button button-primary" data-close-muscles>Cerrar</button></div>
 </dialog>
+<dialog id="session-cardio-result-dialog" class="compact-dialog session-cardio-result-dialog" aria-labelledby="session-cardio-result-title">
+    <form id="session-cardio-result-form" novalidate>
+        <div class="dialog-heading compact"><div><p class="eyebrow">ENTRENAMIENTO · RESULTADOS</p><h2 id="session-cardio-result-title">Registrar cardio</h2><p id="session-cardio-result-target"></p></div><button type="button" class="icon-button" data-close-session-cardio aria-label="Cerrar">×</button></div>
+        <div class="session-cardio-form-body">
+            <section><h3>Tiempo y distancia</h3><label for="session-cardio-elapsed">Duración realizada *</label>
+                <div class="plan-cardio-time-control"><input id="session-cardio-elapsed" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="HH:MM:SS" required><button id="session-cardio-wheel" type="button" aria-label="Seleccionar duración"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div>
+                <label>Tiempo en movimiento (opcional)<input id="session-cardio-moving" type="text" inputmode="text" placeholder="HH:MM:SS" maxlength="8" autocomplete="off"></label>
+                <label for="session-cardio-distance">Distancia realizada (opcional)</label><div class="session-cardio-distance-control"><input id="session-cardio-distance" type="number" min="0" step="any" inputmode="decimal" placeholder="Sin registrar"><select id="session-cardio-unit" aria-label="Unidad de distancia"><option value="km">km</option><option value="m">m</option></select></div>
+                <small class="session-cardio-help">Deja la distancia vacía si no la conoces. No se utilizará el objetivo como resultado.</small>
+            </section>
+            <section><h3>Sensaciones y notas</h3><label>Pulsaciones medias (opcional)<input id="session-cardio-heart" type="number" min="20" max="260" step="1" inputmode="numeric" placeholder="ppm"></label>
+                <label>Intensidad percibida (opcional)<select id="session-cardio-intensity"><option value="">Sin registrar</option><option value="EASY">Suave</option><option value="MODERATE">Moderada</option><option value="VIGOROUS">Alta</option></select></label>
+                <label>Notas (opcional)<textarea id="session-cardio-notes" maxlength="1500" rows="3" placeholder="Sensaciones, pausas, etc."></textarea></label>
+                <small class="session-cardio-help">Velocidad y ritmo se calculan cuando se dispone de tiempo y distancia.</small>
+            </section>
+        </div>
+        <div class="dialog-actions session-cardio-form-actions"><p id="session-cardio-result-error" role="alert"></p><button type="button" class="button button-secondary" data-close-session-cardio>Cancelar</button><button type="submit" class="button button-primary">Guardar resultado</button></div>
+    </form>
+</dialog>
 <dialog id="rest-settings-dialog" class="compact-dialog rest-wheel-dialog" aria-labelledby="rest-settings-heading">
     <form id="rest-settings-form">
         <div class="dialog-heading compact rest-wheel-heading">
@@ -1283,6 +1303,7 @@
 <script src="./rest-wheel.js" defer></script>
 <script src="./muscle-picker-icons.js" defer></script>
 <script src="./equipment-picker-icons.js" defer></script>
+<script src="./session-cardio.js" defer></script>
 <script src="./app.js" defer></script>
 
 

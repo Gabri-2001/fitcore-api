@@ -7,7 +7,7 @@ const state = {
     catalogPage: 0, catalogTotalPages: 0, catalogRequestId: 0,
     selectedVariant: null, variantConfiguration: {}, activations: [], svg: null,
     activePlan: null, planDays: [], selectedPlanDayIndex: 0, currentSession: null,
-    sessionExercises: [], sessionSets: new Map(), sessionStartedAt: Number(localStorage.getItem(SESSION_STARTED_KEY)) || null,
+    sessionCardio: [], sessionCardioReady: false, sessionLoading: false, sessionCardioBusy: false, sessionStarting: false, sessionFinishing: false, sessionExercises: [], sessionSets: new Map(), sessionStartedAt: Number(localStorage.getItem(SESSION_STARTED_KEY)) || null,
     sessionTimer: null, sessionPicker: {exercise:null, configuration:{}}, sessionActivations: new Map(),
     pickerMode: 'session', planPickerDayIndex: null, planPickerAction: 'add',
     planPickerExerciseIndex: null, planPickerExerciseCode: null,
@@ -204,7 +204,7 @@ function setAuth(auth) {
 }
 
 function resetUserData() {
-    state.activePlan = null; state.planDays = []; state.selectedPlanDayIndex = 0; state.currentSession = null; state.sessionExercises = []; state.sessionSets.clear();
+    state.activePlan = null; state.planDays = []; state.selectedPlanDayIndex = 0; state.currentSession = null; state.sessionExercises = []; state.sessionSets.clear(); state.sessionCardio=[]; state.sessionCardioReady=false;
     renderPlanMode(); renderSession();
 }
 
@@ -1176,7 +1176,7 @@ function suppressClickAfterPlanDrag(event) {
 
 // Delegate to the same mask in the plan editor and the add-exercise dialog.
 function bindPlanDurationMask() {
-    const selector='[data-exercise-durationSeconds]:not([type=hidden]), #plan-picker-duration, #plan-cardio-min, #plan-cardio-max, .target-time-input';
+    const selector='[data-exercise-durationSeconds]:not([type=hidden]), #plan-picker-duration, #plan-cardio-min, #plan-cardio-max, #session-cardio-elapsed, .target-time-input';
     const matches=event=>event.target?.matches?.(selector);
     function notify(input) {
         const valid=FitCoreDurationInput.isValidGoal(FitCoreDurationInput.parse(input.value));
@@ -1471,6 +1471,10 @@ function openPlanCardioDialog(dayIndex,index=null){
     const block=index===null?null:day.cardioBlocks?.[index];
     if(index!==null&&!block)return;
     planCardioDraft={day,dayIndex,index,block};
+    populateCardioPrescriptionDialog(block,false);
+}
+function populateCardioPrescriptionDialog(block,free){
+    $('plan-cardio-dialog').querySelector('.eyebrow').textContent=free?'ENTRENAMIENTO · CARDIO':'PLANIFICACIÓN · CARDIO';
     for(const [id,labels,value] of [
         ['plan-cardio-modality',FitCorePlanCardio.MODALITIES,block?.modality||'WALK'],
         ['plan-cardio-phase',FitCorePlanCardio.PHASES,block?.phase||'MAIN'],
@@ -1496,10 +1500,10 @@ function openPlanCardioDialog(dayIndex,index=null){
     $('plan-cardio-error').textContent='';
     $('plan-cardio-dialog').showModal();
 }
-function savePlanCardio(event){
+async function savePlanCardio(event){
     event.preventDefault();
     const draft=planCardioDraft;
-    if(!draft||state.planDays[draft.dayIndex]!==draft.day)return;
+    if(!draft||(draft.free?state.currentSession?.id!==draft.sessionId:state.planDays[draft.dayIndex]!==draft.day))return;
     const min=FitCoreDurationInput.parse($('plan-cardio-min').value);
     const max=$('plan-cardio-duration-mode').value==='range'?FitCoreDurationInput.parse($('plan-cardio-max').value):min;
     const distanceEnabled=$('plan-cardio-distance-enabled').checked;
@@ -1509,6 +1513,18 @@ function savePlanCardio(event){
         targetDistanceMeters:dist,instructions:$('plan-cardio-instructions').value.trim()||null};
     if((distanceEnabled&&dist===null)||!FitCoreDurationInput.isValidGoal(min)||!FitCoreDurationInput.isValidGoal(max)||!FitCorePlanCardio.valid(block)){
         $('plan-cardio-error').textContent='Introduce una duración válida (HH:MM:SS), un máximo igual o mayor y una distancia positiva si la defines.';
+        return;
+    }
+    if(draft.free){
+        if(state.sessionCardioBusy||!state.sessionCardioReady)return;
+        const order=FitCoreSessionCardio.nextOrder(state.sessionExercises,state.sessionCardio);
+        const submit=$('plan-cardio-form').querySelector('[type=submit]');
+        state.sessionCardioBusy=true; submit.disabled=true; renderSessionCardio();
+        try{
+            const created=await api(sessionCardioPath(draft.sessionId),{method:'POST',body:JSON.stringify({...block,blockOrder:order})});
+            if(state.currentSession?.id===draft.sessionId){state.sessionCardio.push(created); $('plan-cardio-dialog').close();renderSessionCardio();void refreshAutomaticSessionClassification();toast('Actividad añadida.');}
+        }catch(error){$('plan-cardio-error').textContent=error.message;}
+        finally{state.sessionCardioBusy=false;submit.disabled=false;renderSessionCardio();}
         return;
     }
     let saved=block;
@@ -2799,8 +2815,8 @@ function updateTrainingPreparation(){
     if(fromPlan){
         $('session-plan-preview').textContent=day
             ? day.name+' · '+(day.exercises||[]).length+' ejercicios · '+
-              (day.exercises||[]).reduce((sum,exercise)=>sum+(Number(exercise.sets)||0),0)+' series'
-            : 'Elige un día para cargar sus ejercicios y series al iniciar.';
+              (day.exercises||[]).reduce((sum,exercise)=>sum+(Number(exercise.sets)||0),0)+' series · '+(day.cardioBlocks||[]).length+' actividades de cardio'
+            : 'Elige un día para cargar sus ejercicios y cardio al iniciar.';
     }
     const type=day?.dayType&&day.dayType!=='REST'?day.dayType:null;
     $('session-auto-classification').innerHTML=
@@ -2808,9 +2824,7 @@ function updateTrainingPreparation(){
             'Pendiente de ejercicios')+'</strong>'+
         '<small>'+(type?'Clasificación del día seleccionado. Se ajustará según las series registradas.':
             'FitCore clasificará la sesión al registrar ejercicios y series.')+'</small>';
-    const blocked=fromPlan&&!!day?.cardioBlocks?.length;
-    if(blocked)$('session-plan-preview').textContent=day.name+' · '+day.cardioBlocks.length+' bloques de cardio. Registro de cardio planificado aún no disponible.';
-    const valid=!(fromPlan&&!day)&&!blocked;
+    const valid=!(fromPlan&&!day)&&!state.sessionStarting&&state.currentSession?.status!=='IN_PROGRESS';
     $('session-start').disabled=!valid;
 }
 
@@ -2865,12 +2879,11 @@ function currentSessionDayLabel() {
 
 
 async function startSession() {
-    if (!requireAuth()) return;
+    if (!requireAuth() || state.sessionStarting || state.currentSession?.status==='IN_PROGRESS') return;
     const fromPlan=sessionSourceMode==='plan';
     const dayId=fromPlan?optionalNumber($('session-day').value):null;
     const linkedDay=(state.activePlan?.days||[]).find(day=>day.id===dayId);
     if(fromPlan&&!linkedDay)return toast('Selecciona un día de tu plan antes de iniciar.',true);
-    if(fromPlan&&linkedDay.cardioBlocks?.length)return toast('El registro de cardio planificado aún no está disponible.',true);
     if(fromPlan&&linkedDay.dayType==='REST')return toast('Un día de descanso no se puede iniciar como entrenamiento.',true);
     const manual=sessionClassificationMode==='manual';
     const type=manual?chosenSessionType('session-manual-types'):
@@ -2880,29 +2893,32 @@ async function startSession() {
     // RIR and RPE are recorded independently on each performed set.
     const legacyCategory=type==='CARDIO'?'CARDIO':type==='MOBILITY'?'MOBILITY':'MIXED';
     const body={
-        workoutDayId:dayId,sessionDate:$('session-date').value,
+        workoutDayId:dayId,supportsSessionCardio:true,sessionDate:$('session-date').value,
         sessionCategory:legacyCategory,sessionIntensity:'MODERATE',
         trainingDayType:type||null,trainingDayTypeManual:manual,
         durationMinutes:null,notes:$('session-notes').value.trim()||null,
         estimatedTotalCaloriesBurned:null
     };
+    state.sessionStarting=true; $('session-start').disabled=true;
     try {
         state.currentSession = await api(`/api/users/${state.auth.userId}/workout-sessions`, {method:'POST', body:JSON.stringify(body)});
         state.currentSession.workoutDayId ??= body.workoutDayId;
         state.currentSession.trainingDayType ??= body.trainingDayType;
         state.currentSession.trainingDayTypeManual ??= body.trainingDayTypeManual;
+        state.sessionCardio=[]; state.sessionCardioReady=false; state.sessionExercises=[]; state.sessionSets.clear();
         state.sessionStartedAt = Date.now();
         localStorage.setItem('fitcore.lab.currentSession', state.currentSession.id);
         localStorage.setItem(SESSION_STARTED_KEY, state.sessionStartedAt);
         toast('Sesión iniciada.'); await loadSessionExercises();
     }
     catch (error) { toast(error.message, true); }
+    finally { state.sessionStarting=false; updateTrainingPreparation(); }
 }
 
 async function restoreSession() {
     const id = localStorage.getItem('fitcore.lab.currentSession'); if (!id || !state.auth) return;
     try { const session = await api(`/api/users/${state.auth.userId}/workout-sessions/${id}`); if (session.status === 'IN_PROGRESS') { state.currentSession = session; state.sessionStartedAt ||= Date.now(); localStorage.setItem(SESSION_STARTED_KEY, state.sessionStartedAt); await loadSessionExercises(); } else clearSessionStorage(); }
-    catch (_) { clearSessionStorage(); }
+    catch (error) { if(error.status===404)clearSessionStorage(); else toast('No se pudo recuperar la sesión. Recarga para reintentar.',true); }
 }
 
 
@@ -4140,12 +4156,12 @@ function savePlanAdvancedConfig(event) {
 }
 
 async function recoverPlannedSessionExercises() {
-    if(!state.currentSession || state.sessionExercises.length) return;
+    if(!state.currentSession || !state.sessionCardioReady || state.sessionExercises.length || state.sessionCardio.length || state.sessionLoading) return;
     try {
-        await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/import-planned-exercises`,
+        await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/import-planned-exercises?supportsSessionCardio=true`,
             {method:'POST'});
         await loadSessionExercises();
-        toast('Ejercicios del plan cargados en la sesión.');
+        toast('Actividades del plan cargadas en la sesión.');
     } catch(error) {
         toast(error.message,true);
     }
@@ -4170,7 +4186,8 @@ async function refreshAutomaticSessionClassification(){
     }));
     // Another exercise may have been added while loading metadata.
     if(session!==state.currentSession||session.trainingDayTypeManual)return;
-    const result=FitCoreDayClassifier.classify(inputs);
+    const base=FitCoreDayClassifier.classify(inputs);
+    const result=!inputs.length&&state.sessionCardio.length?{...base,structure:'CARDIO',provisional:false}:base;
     if(result.provisional||!result.structure||result.structure==='REST'
         ||result.structure===session.trainingDayType)return;
     sessionClassificationSyncing=true;
@@ -4193,21 +4210,29 @@ async function refreshAutomaticSessionClassification(){
 
 async function loadSessionExercises() {
     if (!state.currentSession) return renderSession();
+    if(state.sessionLoading||state.sessionCardioBusy||state.sessionFinishing)return;
+    const sessionId=state.currentSession.id,userId=state.auth.userId;
+    const path=`/api/users/${userId}/workout-sessions/${sessionId}`;
+    state.sessionLoading=true; state.sessionCardioReady=false;
+    renderSession();
     try {
-        state.sessionExercises = await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/exercises`);
-        const details = await Promise.all(state.sessionExercises.map(async exercise => {
+        const [exercises,cardio] = await Promise.all([api(path+'/exercises'),api(path+'/cardio-blocks')]);
+        const details = await Promise.all(exercises.map(async exercise => {
             const [sets, previous] = await Promise.all([
-                api(`/api/users/${state.auth.userId}/workout-session-exercises/${exercise.id}/sets`),
-                api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/exercises/${exercise.id}/previous-performance`)
+                api(`/api/users/${userId}/workout-session-exercises/${exercise.id}/sets`),
+                api(`${path}/exercises/${exercise.id}/previous-performance`)
             ]);
             return {id:exercise.id, sets, previous};
         }));
+        if(state.currentSession?.id!==sessionId||state.auth?.userId!==userId)return;
+        state.sessionExercises=exercises; state.sessionCardio=cardio; state.sessionCardioReady=true;
         state.sessionSets = new Map(details.map(item => [item.id, item.sets]));
         state.sessionPrevious = new Map(details.map(item => [item.id, item.previous]));
         renderSession();
         await renderSessionMiniMap();
         void refreshAutomaticSessionClassification();
     } catch (error) { toast(error.message, true); }
+    finally { state.sessionLoading=false; renderSessionCardio(); }
 }
 
 function sessionBodyweightLoadCell(variant,set,number) {
@@ -4259,7 +4284,7 @@ function renderSession() {
     // Estados de los botones
     $('session-start').disabled = active;
 
-    $('session-complete').disabled = !active;
+    $('session-complete').disabled = !active || !state.sessionCardioReady || state.sessionLoading || state.sessionCardioBusy || state.sessionFinishing || FitCoreSessionCardio.summary(state.sessionCardio).pending>0;
 
     $('session-cancel').disabled = !active;
 
@@ -4285,9 +4310,10 @@ function renderSession() {
     // Actualizar métricas y temporizador
     renderSessionSummary();
     manageSessionTimer(active);
+    renderSessionCardio();
     const container = $('session-exercises');
     if (!state.sessionExercises.length) {
-        const planned = active && state.currentSession?.workoutDayId != null;
+        const planned = active && state.sessionCardioReady && !state.sessionCardio.length && state.currentSession?.workoutDayId != null;
         container.innerHTML = planned
             ? '<div class="empty-state large">Este día del plan no tiene ejercicios cargados en la sesión.'+
               '<button type="button" class="button button-secondary" data-recover-plan-exercises>'+
@@ -4339,7 +4365,7 @@ function renderSession() {
             </tr>`;
         }).join('');
         return `<article class="session-card" data-session-exercise="${exercise.id}" data-exercise-name="${escapeHtml(exerciseName)}">
-            <div class="session-card-head"><div class="session-exercise-identity">${base ? exerciseThumb(base, 'session-exercise-thumb') : '<span class="session-exercise-thumb thumb-placeholder">FC</span>'}<div><div class="session-title-line"><h3>${escapeHtml(exerciseName)}</h3><span class="status-pill" data-state="${completed?'COMPLETED':''}">${completed?'Completado':'En curso'}</span></div><div class="configuration-chips">${chips.map(chip => `<span>${escapeHtml(chip)}</span>`).join('')}</div><small>${escapeHtml(variant?.name || variantName(exercise.exerciseVariantCode))}</small></div></div><button class="icon-button danger" data-remove-session-exercise aria-label="Quitar ejercicio">×</button></div>
+            <div class="session-card-head"><div class="session-exercise-identity">${base ? exerciseThumb(base, 'session-exercise-thumb') : '<span class="session-exercise-thumb thumb-placeholder">FC</span>'}<div><div class="session-title-line"><h3>${escapeHtml(exerciseName)}</h3>${state.sessionCardio.length&&exercise.plannedExerciseOrder?`<span class="session-step-label">Paso ${Number(exercise.plannedExerciseOrder)}</span>`:""}<span class="status-pill" data-state="${completed?'COMPLETED':''}">${completed?'Completado':'En curso'}</span></div><div class="configuration-chips">${chips.map(chip => `<span>${escapeHtml(chip)}</span>`).join('')}</div><small>${escapeHtml(variant?.name || variantName(exercise.exerciseVariantCode))}</small></div></div><button class="icon-button danger" data-remove-session-exercise aria-label="Quitar ejercicio">×</button></div>
             ${plannedLabel?`<div class="session-planned-target">Objetivo del plan: <strong>${escapeHtml(plannedLabel)}</strong> · Registra los valores realizados.</div>`:''}
             ${perSide?`<div class="session-planned-target">Por lado: realiza ambos lados con la misma carga y cantidad antes de marcar la serie. Introduce el valor de un solo lado. Si son diferentes, no marques la serie como completada en este modo.</div>`:''}
             <div class="exercise-tools"><button class="rest-setting" data-edit-rest><span>⏱ Descanso</span><strong>${FitCoreRestWheel.label(rest)}</strong><small>Elegir tiempo</small></button><span>Series registradas: <strong>${sets.length}</strong></span><span>Anterior: <strong>${previous.sessionDate ? new Date(`${previous.sessionDate}T00:00:00`).toLocaleDateString('es-ES') : 'Sin registros'}</strong></span></div>
@@ -4859,10 +4885,10 @@ function updateRestWheelSelection(seconds, shouldScroll=false) {
 function openRestWheelEditor({mode,seconds,exerciseName='',input=null,durationTitle='',minimum=1}) {
     if(restWheelScrollFrame){cancelAnimationFrame(restWheelScrollFrame);restWheelScrollFrame=0;}
     restWheelContext={mode,input};
-    const isTargetDuration=mode==='plan-cardio'||mode==='plan-targets';
+    const isTargetDuration=mode==='plan-cardio'||mode==='plan-targets'||mode==='session-cardio';
     $('rest-settings-heading').textContent=isTargetDuration?durationTitle:'Temporizador de descanso';
     $('rest-wheel-list').setAttribute('aria-label',isTargetDuration?'Duración del objetivo':'Duración del descanso');
-    $('rest-context-label').textContent=mode==='session'?'ENTRENAMIENTO':'PLANES';
+    $('rest-context-label').textContent=mode==='session'||mode==='session-cardio'?'ENTRENAMIENTO':'PLANES';
     $('rest-exercise-name').textContent=exerciseName;
     restWheelValues=isTargetDuration?FitCorePlanCardio.durationOptions(seconds,minimum):FitCoreRestWheel.options(Math.max(0,Number(seconds)||0));
     $('rest-wheel-list').innerHTML=restWheelValues.map(value=>
@@ -4969,6 +4995,12 @@ async function saveRestSettings(event) {
         setPlanTargetNumber(context.input.id,restSeconds);
         $('rest-settings-dialog').close();
         return;
+    }
+    if(context?.mode==='session-cardio'){
+        if(!context.input?.isConnected||!$('session-cardio-result-dialog').open)return;
+        context.input.value=FitCoreDurationInput.format(restSeconds);
+        FitCoreDurationInput.endEdit(context.input); context.input.setCustomValidity('');
+        $('rest-settings-dialog').close(); return;
     }
     if(context?.mode==='plan-cardio'){
         if(!context.input?.isConnected||!$('plan-cardio-dialog').open)return;
@@ -5189,19 +5221,23 @@ async function showSessionMuscles() {
 }
 
 async function finishSession(action) {
-    if (!state.currentSession) return;
+    if (!state.currentSession || state.sessionFinishing || state.sessionCardioBusy || state.sessionLoading) return;
+    if(action==='complete'&&(!state.sessionCardioReady||FitCoreSessionCardio.summary(state.sessionCardio).pending))return toast('Resuelve las actividades de cardio pendientes antes de terminar.',true);
+    state.sessionFinishing=true; renderSessionCardio();
     try {
         if (action === 'complete') await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}`, {method:'PATCH', body:JSON.stringify({sessionDate:null, sessionCategory:null, sessionIntensity:null, durationMinutes:Math.max(1, Math.ceil(sessionElapsedSeconds()/60)), notes:null, estimatedTotalCaloriesBurned:null})});
         state.currentSession = await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/${action}`, {method:'POST'}); clearSessionStorage(); renderSession(); toast(action === 'complete' ? 'Entrenamiento completado.':'Sesión cancelada.'); await loadOverview();
     }
     catch (error) { toast(error.message, true); }
+    finally {state.sessionFinishing=false;renderSessionCardio();}
 }
 
 function clearSessionStorage() { localStorage.removeItem('fitcore.lab.currentSession'); localStorage.removeItem(SESSION_STARTED_KEY); state.sessionStartedAt = null; stopRestTimer(); }
 
 async function deleteSession() {
+    if(!state.currentSession||state.sessionCardioBusy||state.sessionLoading||state.sessionFinishing)return;
     if (!await confirmAction('Eliminar sesión', 'La sesión y sus registros se eliminarán de forma permanente.')) return;
-    try { await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}`, {method:'DELETE'}); state.currentSession=null; state.sessionExercises=[]; state.sessionSets.clear(); clearSessionStorage(); renderSession(); toast('Sesión eliminada.'); }
+    try { await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}`, {method:'DELETE'}); state.currentSession=null; state.sessionExercises=[]; state.sessionSets.clear(); state.sessionCardio=[]; state.sessionCardioReady=false; clearSessionStorage(); renderSession(); toast('Sesión eliminada.'); }
     catch (error) { toast(error.message, true); }
 }
 
@@ -5897,6 +5933,7 @@ function bindEvents() {
     $('session-day').addEventListener('change',updateTrainingPreparation);
     updateTrainingPreparation();
     $('session-edit-auto').addEventListener('change',toggleSessionEditManualTypes);
+    bindSessionCardio();
     $('session-start').addEventListener('click',startSession); $('session-add-exercise').addEventListener('click',addSessionExercise); $('open-exercise-picker').addEventListener(
         'click',
         () => openExercisePicker('session')
@@ -6023,7 +6060,8 @@ function bindEvents() {
     }));
     document.querySelectorAll('[data-cardio-duration-wheel]').forEach(button=>button.addEventListener('click',()=>openCardioDurationWheel(button.dataset.cardioDurationWheel)));
     $('plan-cardio-dialog').addEventListener('close',()=>{planCardioDraft=null;});
-    document.querySelectorAll('[data-close-plan-cardio]').forEach(button=>button.addEventListener('click',()=>$('plan-cardio-dialog').close()));
+    $('plan-cardio-dialog').addEventListener('cancel',event=>{if(planCardioDraft?.free&&state.sessionCardioBusy)event.preventDefault();});
+    document.querySelectorAll('[data-close-plan-cardio]').forEach(button=>button.addEventListener('click',()=>{if(!planCardioDraft?.free||!state.sessionCardioBusy)$('plan-cardio-dialog').close();}));
     $('plan-targets-dialog').addEventListener('close',()=>{planTargetsDraft=null;});
     document.querySelectorAll('[data-close-plan-targets]').forEach(button=>
         button.addEventListener('click',()=>$('plan-targets-dialog').close()));
