@@ -32,11 +32,36 @@ test('rejects stale requests, other account, closed dialog and mismatched versio
  assert.equal(W.matchesPreview(d,{...r,program:program(2)}),false);
  assert.equal(W.matchesPreview(d,{...r,canSave:true}),false);
 });
-test('entry point, dialog and scripts are wired without a save action',()=>{
+test('entry point and scripts are wired with separate confirmed import',()=>{
  const html=fs.readFileSync(path.join(dir,'index.html'),'utf8'),app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),source=fs.readFileSync(path.join(dir,'weekly-program-selector.js'),'utf8');
  assert.match(html,/id="plan-week-programs"/);assert.match(html,/id="weekly-program-dialog"/);
  assert.ok(html.indexOf('weekly-program-selector.js')<html.indexOf('src="./app.js"'));
  assert.match(app,/bindWeeklyProgramSelector\(\)/);
  assert.match(source,/makePlanMuscleSvg\(\{data\},'week'\)/);
  assert.doesNotMatch(source,/addPlanDay\(|savePlan\(|state\.planDays\s*=/);
+});
+
+test('weekly positions remain independent of display order and reject rest or duplicate positions',()=>{
+ const day=(weekPosition)=>({weekPosition,dayType:'FULL_BODY',exercises:[{}],cardioBlocks:[]});
+ assert.deepEqual(W.freePositions([day(5),day(1)]),[2,3,4,6,7]);
+ assert.equal(W.validSchedule([day(5),day(1)]),true);
+ assert.equal(W.validSchedule([day(1),day(1)]),false);
+ assert.equal(W.validSchedule([{...day(1),dayType:'REST'}]),false);
+ assert.equal(W.validSchedule([{...day(1),exercises:[]}]),false);
+});
+test('pins every resolved exercise separately, skips cardio and refuses partial results',()=>{
+ const r={technicalReady:true,analysis:{weekly:{selectionComplete:true}},selections:[1,4].map(d=>({dayIndex:d,readyForGeneration:true,resolution:{steps:[{order:1,selected:{optionOrder:d===1?1:3}},{order:2,cardio:{}}]}}))};
+ assert.deepEqual(W.pinnedChoices(r),[{dayIndex:1,stepOrder:1,optionOrder:1},{dayIndex:4,stepOrder:1,optionOrder:3}]);
+ assert.throws(()=>W.pinnedChoices({...r,technicalReady:false}));
+});
+test('confirmation requires separate acknowledgement and pins the expected active id',()=>{
+ const d={name:'test'},p={confirmationFingerprint:'abc',activePlan:{id:5},warningsRequireAcknowledgement:true,internalCandidate:true};
+ assert.throws(()=>W.confirmationPayload(d,p,{activation:true,warnings:true}));
+ assert.deepEqual(W.confirmationPayload(d,p,{activation:true,warnings:true,internal:true}),{draft:d,confirmationFingerprint:'abc',expectedActivePlanId:5,confirmActivation:true,acknowledgeWarnings:true,acknowledgeInternalCandidate:true});
+});
+test('weekly editor uses explicit revision route and the two-step import',()=>{
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),source=fs.readFileSync(path.join(dir,'weekly-program-selector.js'),'utf8');
+ assert.match(app,/weekly-revision/);assert.match(app,/weekPosition:day.weekPosition/);
+ assert.match(source,/prepare-import/);assert.match(source,/confirm-import/);
+ assert.match(source,/planEditorSnapshot/);
 });

@@ -18,6 +18,8 @@ public class CreateWorkoutDayRequest {
     private WorkoutDayType dayType;
     // Null means a legacy client: respect the historically selected dayType.
     private Boolean dayTypeManual;
+    private Integer weekPosition;
+    public Integer getWeekPosition(){return weekPosition;}
 
     @Valid
     private List<CreateWorkoutExerciseRequest> exercises = new ArrayList<>();

@@ -2629,4 +2629,36 @@ class FlywayPostgresIntegrationTest {
         assertEquals(1,weeklyPlans.findByUserAndActiveTrue(user).orElseThrow().getVersion());
         org.junit.jupiter.api.Assertions.assertTrue(weeklyPlans.findByUserAndActiveTrue(other).isEmpty());
     }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void customWeeklyRevisionRetainsOriginAndAnchorAndValidatesPositions() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Weekly editing","weekly-edit@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.flush();
+        var date=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var selection=confirmedWeek("fitcore-beginner-week-conditioning",1,all,date.minusDays(1));
+        var request=new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Request(selection,"Initial",null);
+        var prepared=weeklyImports.prepare(user.getId(),request);
+        var original=weeklyImports.confirm(user.getId(),new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(
+                request,prepared.confirmationFingerprint(),null,true,true,true));
+        var rows=new java.util.ArrayList<com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest>();
+        for(var d:original.days()){
+            var obj=(com.fasterxml.jackson.databind.node.ObjectNode)weeklyJson.valueToTree(d);
+            obj.put("sourceDayId",d.id());obj.put("preservesTemplateMetadata",true);
+            obj.put("weekPosition",d.weekPosition()==3?4:d.weekPosition());
+            rows.add(weeklyJson.treeToValue(obj,com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class));
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.reviseWorkoutPlan(user.getId(),original.id(),"Legacy",null,date,rows));
+        var revision=generatedPlanService.reviseWeeklyWorkoutPlan(user.getId(),original.id(),"Customized",null,date,rows);
+        templateEntityManager.flush();jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");
+        assertEquals(2,revision.getVersion());
+        assertEquals(date.minusDays(1),revision.getCycleAnchorDate());
+        assertEquals(original.sourceWeekTemplateCode(),revision.getSourceWeekTemplateCode());
+        assertEquals(java.util.List.of(1,4,5),revision.getWorkoutDays().stream().map(d->d.getWeekPosition()).toList());
+        assertEquals(1,revision.getWorkoutDays().getFirst().getCircuits().size());
+        assertEquals(3,revision.getWorkoutDays().get(1).getCardioBlocks().size());
+        assertEquals(java.util.List.of(1,3,5),generatedPlanService.getWorkoutPlanById(user.getId(),original.id()).getWorkoutDays().stream().map(d->d.getWeekPosition()).toList());
+    }
 }

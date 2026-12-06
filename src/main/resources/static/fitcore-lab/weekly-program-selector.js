@@ -18,11 +18,26 @@ function payload(inventory,preferences,days,budgets,weekly,experience){
 function mapRows(summary){return (summary?.muscles||[]).filter(m=>m.estimatedWeightedSets>0).map(m=>({code:m.code,estimatedSets:m.estimatedWeightedSets,primarySets:m.primarySets,secondarySets:m.secondarySets,role:m.primarySets>0?'PRIMARY':'SECONDARY'}));}
 function matchesPreview(detail,result){return !!detail&&result?.program?.code===detail.program.code&&result.program.version===detail.program.version&&result.previewOnly===true&&result.canSave===false;}
 function isCurrent(snapshot,current){return current.open&&snapshot.epoch===current.epoch&&snapshot.owner===current.owner&&snapshot.owner===current.authOwner;}
-const api=Object.freeze({filter,requirements,payload,mapRows,matchesPreview,isCurrent,key});
+function freePositions(days){const used=new Set(days.map(d=>d.weekPosition));return [1,2,3,4,5,6,7].filter(p=>!used.has(p));}
+function validSchedule(days){return days.length>0&&days.length<=7&&new Set(days.map(d=>d.weekPosition)).size===days.length&&days.every(d=>Number.isInteger(d.weekPosition)&&d.weekPosition>=1&&d.weekPosition<=7&&d.dayType!=='REST'&&(d.exercises.length||d.cardioBlocks.length));}
+function positionLabel(anchor,pos){const day=new Date(anchor+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+pos-1);return 'D'+pos+' · '+day.toLocaleDateString('es-ES',{weekday:'short',timeZone:'UTC'});}
+function pinnedChoices(preview){
+ if(!preview?.technicalReady||!preview.analysis.weekly.selectionComplete)throw Error('Evalúa y resuelve todas las sesiones antes de importar.');
+ const choices=[];
+ for(const d of preview.selections){
+  if(!d.readyForGeneration||!d.resolution)throw Error('Sesión incompleta.');
+  for(const step of d.resolution.steps){if(step.cardio)continue;if(!step.selected)throw Error('Falta una alternativa confirmada.');choices.push({dayIndex:d.dayIndex,stepOrder:step.order,optionOrder:step.selected.optionOrder});}
+ }
+ return choices.sort((a,b)=>a.dayIndex-b.dayIndex||a.stepOrder-b.stepOrder);
+}
+function confirmationPayload(draft,prepared,checks){if(!checks.activation||prepared.warningsRequireAcknowledgement&&!checks.warnings||prepared.internalCandidate&&!checks.internal)throw Error('Confirma la activación y las advertencias.');
+ return {draft,confirmationFingerprint:prepared.confirmationFingerprint,expectedActivePlanId:prepared.activePlan?.id??null,confirmActivation:true,acknowledgeWarnings:!!checks.warnings,acknowledgeInternalCandidate:!!checks.internal};
+}
+const api=Object.freeze({filter,requirements,payload,mapRows,matchesPreview,isCurrent,key,freePositions,validSchedule,positionLabel,pinnedChoices,confirmationPayload});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.FitCoreWeeklySelector=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
-const weeklyUI={epoch:0,owner:null,items:[],mode:'library',filters:{query:'',goal:'',level:'',version:'',days:null},detail:null,last:null,inventory:new Set(),preferences:new Map(),days:new Set([1,2,3,4,5,6,7]),budgets:new Map(),weekly:null,experience:'',preview:null,day:1};
+const weeklyUI={epoch:0,owner:null,items:[],mode:'library',filters:{query:'',goal:'',level:'',version:'',days:null},detail:null,last:null,inventory:new Set(),preferences:new Map(),days:new Set([1,2,3,4,5,6,7]),budgets:new Map(),weekly:null,experience:'',preview:null,day:1,importBusy:false,prepared:null};
 const weekGoals={GENERAL_STRENGTH:'Fuerza general',HYPERTROPHY:'Hipertrofia',GENERAL_FITNESS:'Condición física general',AEROBIC_ENDURANCE:'Resistencia aeróbica',MOBILITY:'Movilidad',CONDITIONING:'Acondicionamiento'};
 const weekLevels={BEGINNER:'Principiante',INTERMEDIATE:'Intermedio',ADVANCED:'Avanzado'};
 const weekTypes={FULL_BODY:'Cuerpo completo',UPPER:'Superior',LOWER:'Inferior',PUSH:'Empuje',PULL:'Tirón',LEGS:'Piernas',CORE:'Zona media',ARMS:'Brazos',CARDIO:'Cardio',MOBILITY:'Movilidad',CONDITIONING:'Circuito',MIXED:'Mixto',REST:'Descanso'};
@@ -91,7 +106,7 @@ function renderWeeklyDetail(){
  const remaining=new Set(required),groups=templateCapabilityGroups.map(([name,labels])=>[name,Object.keys(labels).filter(k=>remaining.delete(k))]);
  if(remaining.size)groups.push(['Otros requisitos',[...remaining]]);
  const check=k=>'<label class="template-capability"><input type="checkbox" data-week-capability value="'+escapeHtml(k)+'" '+(weeklyUI.inventory.has(k)?'checked':'')+'><span>'+escapeHtml(templateCapabilityLabel(k))+'</span></label>';
- $('weekly-program-content').innerHTML='<p class="template-description">'+escapeHtml(p.description||'')+'</p>'+(p.developmentPreview?'<p class="weekly-review">Programa interno · Pendiente de revisión profesional deportiva.</p>':'')+weekComparison(p)+'<div id="weekly-calendar-stage">'+weekCalendar(p,true)+'</div><section id="weekly-day-detail" class="weekly-section"></section><section class="weekly-section"><h3>Tu disponibilidad y tiempo</h3>'+weekAvailability(weeklyUI.days,'data-week-available')+'<div class="weekly-filters"><label>Nivel declarado<select id="weekly-experience">'+weekOptions(weekLevels,weeklyUI.experience,'Sin indicar')+'</select></label><label>Máximo semanal (min)<input id="weekly-budget" type="number" min="1" max="10080" step="1" placeholder="Opcional" value="'+(weeklyUI.weekly??'')+'"></label></div><div class="weekly-budget-grid">'+p.days.filter(x=>!x.rest).map(x=>'<label>Día '+x.dayIndex+' (min)<input type="number" min="1" max="1440" step="1" data-week-budget="'+x.dayIndex+'" placeholder="Opcional" value="'+(weeklyUI.budgets.get(x.dayIndex)??'')+'"></label>').join('')+'</div></section><section class="weekly-section"><h3>Equipamiento disponible</h3><p class="template-description">Confirma únicamente el material que puedes utilizar. No se presupone disponibilidad.</p><div class="template-inventory-grid">'+groups.filter(g=>g[1].length).map(([name,keys])=>'<fieldset><legend>'+escapeHtml(name)+'</legend>'+keys.map(check).join('')+'</fieldset>').join('')+'</div><div class="template-adapt-actions"><span id="weekly-inventory-count"></span><button type="button" class="button button-primary" data-week-action="evaluate">Evaluar programa</button></div></section><div id="weekly-result" aria-live="polite"></div><p class="template-review-note">'+escapeHtml(d.eligibilityRationale||'')+' '+escapeHtml(d.instructions||'')+' Vista de solo lectura. No modifica ni activa tu plan.</p>';
+ $('weekly-program-content').innerHTML='<p class="template-description">'+escapeHtml(p.description||'')+'</p>'+(p.developmentPreview?'<p class="weekly-review">Programa interno · Pendiente de revisión profesional deportiva.</p>':'')+weekComparison(p)+'<div id="weekly-calendar-stage">'+weekCalendar(p,true)+'</div><section id="weekly-day-detail" class="weekly-section"></section><section class="weekly-section"><h3>Tu disponibilidad y tiempo</h3>'+weekAvailability(weeklyUI.days,'data-week-available')+'<div class="weekly-filters"><label>Nivel declarado<select id="weekly-experience">'+weekOptions(weekLevels,weeklyUI.experience,'Sin indicar')+'</select></label><label>Máximo semanal (min)<input id="weekly-budget" type="number" min="1" max="10080" step="1" placeholder="Opcional" value="'+(weeklyUI.weekly??'')+'"></label></div><div class="weekly-budget-grid">'+p.days.filter(x=>!x.rest).map(x=>'<label>Día '+x.dayIndex+' (min)<input type="number" min="1" max="1440" step="1" data-week-budget="'+x.dayIndex+'" placeholder="Opcional" value="'+(weeklyUI.budgets.get(x.dayIndex)??'')+'"></label>').join('')+'</div></section><section class="weekly-section"><h3>Equipamiento disponible</h3><p class="template-description">Confirma únicamente el material que puedes utilizar. No se presupone disponibilidad.</p><div class="template-inventory-grid">'+groups.filter(g=>g[1].length).map(([name,keys])=>'<fieldset><legend>'+escapeHtml(name)+'</legend>'+keys.map(check).join('')+'</fieldset>').join('')+'</div><div class="template-adapt-actions"><span id="weekly-inventory-count"></span><button type="button" class="button button-primary" data-week-action="evaluate">Evaluar programa</button></div></section><div id="weekly-result" aria-live="polite"></div><p class="template-review-note">'+escapeHtml(d.eligibilityRationale||'')+' '+escapeHtml(d.instructions||'')+' La evaluación no modifica tu plan. La importación exige una confirmación aparte.</p>';
  renderWeeklyDay();invalidateWeekly();
 }
 function renderWeeklyDay(){
@@ -101,7 +116,7 @@ function renderWeeklyDay(){
  $('weekly-day-detail').innerHTML='<h3>Día '+d.dayIndex+' · '+escapeHtml(def.template.name)+'</h3>'+(groups.length?groups.map(g=>g.step?templateStepMarkup(g.step):'<section class="template-circuit"><header><strong>'+escapeHtml(g.circuit.name)+' · '+g.circuit.rounds+' rondas</strong></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateStepMarkup(s,true)).join('')+'</section>').join(''):'<p>Descanso · Sin actividad obligatoria.</p>');
 }
 function invalidateWeekly(){
- weeklyUI.epoch++;weeklyUI.preview=null;
+ weeklyUI.epoch++;weeklyUI.preview=null;weeklyUI.prepared=null;
  const required=FitCoreWeeklySelector.requirements(weeklyUI.detail);
  $('weekly-inventory-count').textContent=required.filter(k=>weeklyUI.inventory.has(k)).length+' de '+required.length+' requisitos confirmados';
  $('weekly-result').innerHTML='<p class="template-state">Evalúa el programa para consultar duración, alternativas y análisis muscular.'+(weeklyUI.preferences.size?' Se conservan tus preferencias manuales.':'')+'</p>';
@@ -114,7 +129,7 @@ function weekReadBudgets(){
 }
 async function evaluateWeekly(){
  if(!weeklyUI.detail||weeklyUI.owner!==state.auth?.userId||!weekDialog().open)return;
- weeklyUI.epoch++;weeklyUI.preview=null;const snap=weekSnapshot(),detail=weeklyUI.detail;
+ weeklyUI.epoch++;weeklyUI.preview=null;weeklyUI.prepared=null;const snap=weekSnapshot(),detail=weeklyUI.detail;
  try{weekReadBudgets();const body=FitCoreWeeklySelector.payload(weeklyUI.inventory,weeklyUI.preferences,weeklyUI.days,weeklyUI.budgets,weeklyUI.weekly,weeklyUI.experience);
  $('weekly-result').innerHTML='<p class="template-state" role="status">Evaluando programa…</p>';
  const result=await api(weekVersionPath(detail.program)+'/preview',{method:'POST',body:JSON.stringify(body)});
@@ -143,20 +158,75 @@ function renderWeeklyResult(r){
  const s=r.analysis.weekly,rec=r.analysis.recovery,duration=r.duration.includedSeconds;
  const groups=s.muscleGroups.map(g=>{const f=rec.muscleGroups.find(x=>x.code===g.code);return '<tr><th scope="row">'+escapeHtml(weekGroups[g.code]||g.code)+'</th><td>'+g.primarySets+'</td><td>'+g.secondarySets+'</td><td>'+g.estimatedWeightedSets.toLocaleString('es-ES')+'</td><td>'+ (f?.substantiveDays.length??0)+'</td></tr>';}).join('');
  const issues=r.issues.map(i=>'<li class="weekly-issue" data-severity="'+escapeHtml(i.severity)+'"><strong>'+escapeHtml(({ERROR:'Error',BLOCKER:'Bloqueo',WARNING:'Revisar'})[i.severity]||i.severity)+' · '+escapeHtml(weekIssueLabels[i.code]||i.code)+'</strong><small>'+escapeHtml([i.dayIndex!=null?'Día '+i.dayIndex:null,i.otherDayIndex!=null?'Día '+i.otherDayIndex:null,i.step!=null?'Paso '+i.step:null,i.muscleGroup?weekGroups[i.muscleGroup]||i.muscleGroup:null,i.crossesCycleBoundary?'Entre semanas':null].filter(Boolean).join(' · '))+'</small></li>').join('');
- $('weekly-result').innerHTML='<section class="weekly-section"><h3>'+ (r.technicalReady?'Compatible técnicamente':'Programa pendiente de resolver')+'</h3><p class="weekly-review">'+(r.program.developmentPreview?'Pendiente de revisión profesional. ':'')+'Solo previsualización · Guardado no disponible.</p><div class="weekly-metrics">'+[['Sesiones analizadas',r.analysis.includedActiveDays+'/'+r.analysis.scheduledActiveDays],['Fuerza',s.conventionalResistanceSets+' series'],['Circuitos',s.circuitStationSets+' series'],['Movilidad',s.mobilitySets+' series'],['Cardio',FitCoreTemplateSelector.duration(s.cardioSeconds.min,s.cardioSeconds.max)],['Tiempo '+(r.duration.complete?'semanal':'parcial'),FitCoreTemplateSelector.duration(duration.min,duration.max)]].map(([n,v])=>'<div><small>'+escapeHtml(n)+'</small><strong>'+escapeHtml(String(v))+'</strong></div>').join('')+'</div>'+(!s.selectionComplete?'<p class="weekly-review">Informe parcial: días excluidos '+escapeHtml(rec.excludedDays.join(', '))+'. No representa toda la semana.</p>':'')+'<p class="template-review-note">Estimación sin esperas de material ni calentamientos adicionales. No es una medición de recuperación.</p></section><section class="weekly-section"><h3>Ejercicios seleccionados</h3><button type="button" class="button button-secondary" data-week-action="reset">Restablecer alternativas automáticas</button>'+weekResolved(r)+'</section><section class="weekly-section"><h3>Análisis muscular semanal</h3><div class="weekly-analysis"><div><div id="weekly-anatomy" class="template-anatomy"></div><p class="template-review-note" id="weekly-anatomy-note"></p></div><div class="weekly-table-wrap"><table class="weekly-muscle-table"><thead><tr><th>Grupo</th><th>Principal</th><th>Indirecta</th><th>Pond.</th><th>Días</th></tr></thead><tbody>'+groups+'</tbody></table>'+(groups?'':'<p>Sin exposición muscular de fuerza contabilizada.</p>')+'</div></div><p class="template-review-note">Ponderación orientativa: principal + 0,5 × indirecta. El SVG muestra únicamente músculos individuales disponibles; el informe por grupos puede incluir datos regionales adicionales.</p></section><section class="weekly-section"><h3>Advertencias y bloqueos ('+r.issues.length+')</h3>'+(issues?'<ul class="weekly-issues">'+issues+'</ul>':'<p>No se han detectado incidencias con los criterios actuales.</p>')+'</section>';
+ $('weekly-result').innerHTML='<section class="weekly-section"><h3>'+ (r.technicalReady?'Compatible técnicamente':'Programa pendiente de resolver')+'</h3><p class="weekly-review">'+(r.program.developmentPreview?'Pendiente de revisión profesional. ':'')+'Evaluación de solo lectura · La importación requiere confirmación separada.</p><div class="weekly-metrics">'+[['Sesiones analizadas',r.analysis.includedActiveDays+'/'+r.analysis.scheduledActiveDays],['Fuerza',s.conventionalResistanceSets+' series'],['Circuitos',s.circuitStationSets+' series'],['Movilidad',s.mobilitySets+' series'],['Cardio',FitCoreTemplateSelector.duration(s.cardioSeconds.min,s.cardioSeconds.max)],['Tiempo '+(r.duration.complete?'semanal':'parcial'),FitCoreTemplateSelector.duration(duration.min,duration.max)]].map(([n,v])=>'<div><small>'+escapeHtml(n)+'</small><strong>'+escapeHtml(String(v))+'</strong></div>').join('')+'</div>'+(!s.selectionComplete?'<p class="weekly-review">Informe parcial: días excluidos '+escapeHtml(rec.excludedDays.join(', '))+'. No representa toda la semana.</p>':'')+'<p class="template-review-note">Estimación sin esperas de material ni calentamientos adicionales. No es una medición de recuperación.</p></section><section class="weekly-section"><h3>Ejercicios seleccionados</h3><button type="button" class="button button-secondary" data-week-action="reset">Restablecer alternativas automáticas</button>'+weekResolved(r)+'</section><section class="weekly-section"><h3>Análisis muscular semanal</h3><div class="weekly-analysis"><div><div id="weekly-anatomy" class="template-anatomy"></div><p class="template-review-note" id="weekly-anatomy-note"></p></div><div class="weekly-table-wrap"><table class="weekly-muscle-table"><thead><tr><th>Grupo</th><th>Principal</th><th>Indirecta</th><th>Pond.</th><th>Días</th></tr></thead><tbody>'+groups+'</tbody></table>'+(groups?'':'<p>Sin exposición muscular de fuerza contabilizada.</p>')+'</div></div><p class="template-review-note">Ponderación orientativa: principal + 0,5 × indirecta. El SVG muestra únicamente músculos individuales disponibles; el informe por grupos puede incluir datos regionales adicionales.</p></section><section class="weekly-section"><h3>Advertencias y bloqueos ('+r.issues.length+')</h3>'+(issues?'<ul class="weekly-issues">'+issues+'</ul>':'<p>No se han detectado incidencias con los criterios actuales.</p>')+'</section>';
+ if(r.technicalReady){
+ $('weekly-result').insertAdjacentHTML('beforeend','<section class="weekly-section"><h3>Importar como plan personal</h3><p class="template-review-note">Se conservarán las opciones evaluadas. Activar crea una nueva versión si ya tienes un plan activo. El borrador manual del editor no se combina con esta importación.</p><div class="weekly-filters"><label>Nombre<input id="weekly-import-name" maxlength="120" value="'+escapeHtml(r.program.name)+'" required></label><label>Inicio del ciclo<input id="weekly-import-date" type="date" max="'+today()+'" value="'+today()+'" required></label></div><button type="button" class="button button-primary" data-week-action="prepare-import">Preparar importación</button><div id="weekly-import-result" aria-live="polite"></div></section>');
+ }
  const stage=$('weekly-anatomy'),note=$('weekly-anatomy-note'),data=FitCoreWeeklySelector.mapRows(s);
  const svg=data.length?makePlanMuscleSvg({data},'week'):null;
  if(svg){stage.replaceChildren(svg);requestAnimationFrame(()=>{if(stage.contains(svg)&&weeklyUI.preview===r)fitPlanDayMuscleSvg(svg,stage);});}
  else stage.hidden=true;
  note.textContent=(!svg?'Mapa anatómico no disponible o sin datos individuales. ': 'Intensidad del color relativa al máximo de esta semana. ')+(!s.noDetectedMissingMuscleMappings?'Hay información anatómica individual incompleta.':'');
 }
+function weeklyImportLock(busy){
+ weeklyUI.importBusy=busy;
+ weekDialog().querySelectorAll('button,input,select').forEach(el=>{
+  if(busy){el.dataset.weekWasDisabled=String(el.disabled);el.disabled=true;}
+  else if(el.dataset.weekWasDisabled!=null){el.disabled=el.dataset.weekWasDisabled==='true';delete el.dataset.weekWasDisabled;}
+ });
+}
+function importNotice(message){const stage=$('weekly-import-result');if(stage)stage.innerHTML='<p class="template-state" role="status">'+escapeHtml(message)+'</p>';}
+async function prepareWeeklyImport(){
+ if(weeklyUI.importBusy||!weeklyUI.preview?.technicalReady||templatePlanSaveBusy)return;
+ const name=$('weekly-import-name'),date=$('weekly-import-date');
+ if(!name.reportValidity()||!date.reportValidity()||!name.value.trim())return;
+ weeklyUI.prepared=null;
+ const snap=weekSnapshot(),r=weeklyUI.preview,editor=planEditorSnapshot();
+ if(planEditorDirty()){
+  if(!await confirmAction('Cambios sin guardar','Al activar este programa se descartarán los cambios sin guardar del editor. ¿Continuar con la preparación?'))return;
+  if(!weekCurrent(snap)||editor!==planEditorSnapshot())return;
+ }
+ try{
+  weekReadBudgets();
+  const selection=FitCoreWeeklySelector.payload(weeklyUI.inventory,weeklyUI.preferences,weeklyUI.days,weeklyUI.budgets,weeklyUI.weekly,weeklyUI.experience);
+  selection.preferences=FitCoreWeeklySelector.pinnedChoices(r);
+  const draft={selection,name:name.value.trim(),description:r.program.description||null,anchorDate:date.value};
+  weeklyImportLock(true);importNotice('Preparando borrador…');
+  const prepared=await api(weekVersionPath(r.program)+'/prepare-import',{method:'POST',body:JSON.stringify(draft)});
+  if(!weekCurrent(snap)||editor!==planEditorSnapshot())return;
+  if(prepared.draft.sourceWeekTemplateCode!==r.program.code||prepared.draft.sourceWeekTemplateVersion!==r.program.version)throw Error('Borrador de versión inesperada.');
+  weeklyUI.prepared={prepared,draft,editor,snap};
+  const stage=$('weekly-import-result');
+  stage.innerHTML='<div class="weekly-confirm"><h3>Confirmar activación</h3><p>'+escapeHtml(prepared.activePlan?'Sustituirá el plan «'+prepared.activePlan.name+'» (v'+prepared.activePlan.version+'). Se conservará su historial.':'Se creará tu primer plan.')+'</p><p>'+escapeHtml(prepared.draft.name)+' · Inicio '+escapeHtml(prepared.draft.cycleAnchorDate)+' · '+prepared.draft.days.length+' sesiones</p><div class="weekly-calendar">'+Array.from({length:7},(_,i)=>{const d=prepared.draft.days.find(x=>x.weekPosition===i+1);return '<span class="weekly-day '+(!d?'is-rest':'')+'"><small>D'+(i+1)+'</small><span>'+escapeHtml(d?.name||'Descanso')+'</span></span>';}).join('')+'</div><ul class="weekly-issues">'+prepared.issues.map(i=>'<li class="weekly-issue"><strong>'+escapeHtml(weekIssueLabels[i.code]||i.code)+'</strong><small>'+escapeHtml(i.detail||'')+'</small></li>').join('')+'</ul><label class="template-capability"><input id="weekly-confirm-activation" type="checkbox">Confirmo que quiero activar este plan</label>'+(prepared.warningsRequireAcknowledgement?'<label class="template-capability"><input id="weekly-confirm-warnings" type="checkbox">He leído las advertencias de esta preparación</label>':'')+(prepared.internalCandidate?'<label class="template-capability"><input id="weekly-confirm-internal" type="checkbox">Entiendo que es un programa interno sin aprobación profesional</label>':'')+'<button type="button" class="button button-primary" data-week-action="confirm-import">Guardar y activar</button></div>';
+ }catch(e){if(weekCurrent(snap))importNotice(e.message||'No se pudo preparar la importación.');}
+ finally{weeklyImportLock(false);}
+}
+async function confirmWeeklyImport(){
+ const ctx=weeklyUI.prepared;
+ if(!ctx||weeklyUI.importBusy||templatePlanSaveBusy||!weekCurrent(ctx.snap))return;
+ if(ctx.editor!==planEditorSnapshot()){weeklyUI.prepared=null;return importNotice('El editor cambió. Prepara la importación de nuevo.');}
+ let body;
+ try{body=FitCoreWeeklySelector.confirmationPayload(ctx.draft,ctx.prepared,{activation:$('weekly-confirm-activation')?.checked,warnings:$('weekly-confirm-warnings')?.checked,internal:$('weekly-confirm-internal')?.checked});}
+ catch(e){return toast(e.message,true);}
+ weeklyUI.prepared=null;weeklyImportLock(true);importNotice('Guardando plan…');
+ try{
+  const result=await api(weekVersionPath(weeklyUI.preview.program)+'/confirm-import',{method:'POST',body:JSON.stringify(body)});
+  if(state.auth?.userId!==ctx.snap.owner)return;
+  if(!result?.id||!result.active)throw Error('Respuesta de guardado inesperada.');
+  if(!await loadActivePlan(true)){importNotice('Plan guardado. Cierra y recarga el plan activo antes de editar.');return;}
+  if(weekCurrent(ctx.snap)){weeklyImportLock(false);weekDialog().close();}
+  toast('Programa guardado y activado.');
+ }catch(e){if(weekCurrent(ctx.snap))importNotice((e.message||'No se pudo confirmar.')+' Comprueba el plan activo y prepara de nuevo; no se reintentará automáticamente.');}
+ finally{weeklyImportLock(false);}
+}
 function bindWeeklyProgramSelector(){
  const dialog=weekDialog(),content=$('weekly-program-content');
  $('plan-week-programs').addEventListener('click',()=>void openWeeklyPrograms());
- dialog.querySelectorAll('[data-week-close]').forEach(b=>b.addEventListener('click',()=>dialog.close()));
- dialog.addEventListener('close',()=>{weeklyUI.epoch++;weeklyUI.detail=null;weeklyUI.preview=null;});
+ dialog.querySelectorAll('[data-week-close]').forEach(b=>b.addEventListener('click',()=>{if(!weeklyUI.importBusy)dialog.close();}));
+ dialog.addEventListener('cancel',e=>{if(weeklyUI.importBusy)e.preventDefault();});
+ dialog.addEventListener('close',()=>{weeklyUI.epoch++;weeklyUI.detail=null;weeklyUI.preview=null;weeklyUI.prepared=null;});
  $('weekly-program-back').addEventListener('click',()=>{weeklyUI.epoch++;weeklyUI.detail=null;weeklyUI.preview=null;renderWeeklyLibrary();});
- content.addEventListener('input',e=>{if(e.target.id==='weekly-search'){weeklyUI.filters.query=e.target.value;renderWeeklyCards();}else if(e.target.matches('[data-week-budget],#weekly-budget')&&weeklyUI.detail){invalidateWeekly();}});
+ content.addEventListener('input',e=>{if(e.target.matches('#weekly-import-name,#weekly-import-date')){weeklyUI.prepared=null;importNotice('Prepara de nuevo tras cambiar los datos.');return;}if(e.target.id==='weekly-search'){weeklyUI.filters.query=e.target.value;renderWeeklyCards();}else if(e.target.matches('[data-week-budget],#weekly-budget')&&weeklyUI.detail){invalidateWeekly();}});
  content.addEventListener('change',e=>{
  if(weeklyUI.owner!==state.auth?.userId)return;const el=e.target;
  if(weeklyUI.mode==='library'){
@@ -175,6 +245,6 @@ function bindWeeklyProgramSelector(){
  const b=e.target.closest('button');if(!b||weeklyUI.owner!==state.auth?.userId)return;
  if(b.dataset.weekCode){void loadWeeklyDetail(b.dataset.weekCode,Number(b.dataset.weekVersion));return;}
  if(b.dataset.weekDay){weeklyUI.day=Number(b.dataset.weekDay);renderWeeklyDay();return;}
- switch(b.dataset.weekAction){case 'library':void loadWeeklyLibrary();break;case 'detail':if(weeklyUI.last)void loadWeeklyDetail(weeklyUI.last.code,weeklyUI.last.version);break;case 'evaluate':void evaluateWeekly();break;case 'reset':weeklyUI.preferences.clear();void evaluateWeekly();break;}
+ switch(b.dataset.weekAction){case 'library':void loadWeeklyLibrary();break;case 'detail':if(weeklyUI.last)void loadWeeklyDetail(weeklyUI.last.code,weeklyUI.last.version);break;case 'evaluate':void evaluateWeekly();break;case 'reset':weeklyUI.preferences.clear();void evaluateWeekly();break;case 'prepare-import':void prepareWeeklyImport();break;case 'confirm-import':void confirmWeeklyImport();break;}
  });
 }

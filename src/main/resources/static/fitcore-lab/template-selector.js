@@ -259,8 +259,8 @@ function appendConfirmedTemplateDay(){
         if(!state.activePlan&&state.planDays.length===1&&first.initialPlaceholder&&
                 first.name==='Nueva sesión'&&first.dayType==='FULL_BODY'&&first.dayTypeManual===false&&
                 !first.exercises.length&&!first.cardioBlocks?.length&&!first.circuits?.length)state.planDays=[];
+        if(!addPlanDay(day))return;
         templateDialog().close();
-        addPlanDay(day);
         toast('Plantilla añadida al borrador. Guarda el plan cuando termines.');
     }catch(error){toast(error.message,true);}
 }

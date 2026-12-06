@@ -204,6 +204,7 @@ function setAuth(auth) {
 }
 
 function resetUserData() {
+    planEditorBaseline=null;
     enduranceLoadId++;enduranceHistory=[];renderEnduranceHistory();$('endurance-refresh').disabled=false;
     state.activePlan = null; state.planDays = []; state.selectedPlanDayIndex = 0; state.currentSession = null; state.sessionExercises = []; state.sessionSets.clear(); state.sessionCircuits=[]; state.sessionCardio=[]; state.sessionCardioReady=false;
     renderPlanMode(); renderSession();
@@ -474,13 +475,18 @@ function variantName(code) {
 
 function addPlanDay(source = null) {
     syncPlanEditor();
+    const scheduled=!!state.activePlan?.cycleAnchorDate;
+    const weekPosition=scheduled?FitCoreWeeklySelector.freePositions(state.planDays)[0]:null;
+    if(scheduled&&(!weekPosition||source?.dayType==='REST')){toast('Elige una sesión activa y deja una posición semanal libre.',true);return false;}
     state.planDays.push(source ? {
         id: source.id, sourceDayId:source.sourceDayId??source.id??null, sourceTemplateCode:source.sourceTemplateCode??null, sourceTemplateVersion:source.sourceTemplateVersion??null, templateImport:source.templateImport?JSON.parse(JSON.stringify(source.templateImport)):null, templateBaseline:source.templateBaseline??null, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, circuits:FitCorePlanCircuits.copy(source.circuits), cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,executionInstructions:x.executionInstructions??null,requirementNotes:x.requirementNotes??null,...FitCorePlanTargets.extensions(x)}))
     } : {name:'Nueva sesión', dayType:'FULL_BODY', dayTypeManual:false, exercises:[],cardioBlocks:[],circuits:[]});
     state.selectedPlanDayIndex = state.planDays.length - 1;
     const added=state.planDays[state.selectedPlanDayIndex];
+    added.weekPosition=weekPosition;
     if(added.templateImport&&!added.templateBaseline)added.templateBaseline=JSON.stringify(planDayContent(added));
     renderPlanMode();
+    return true;
 }
 
 
@@ -532,7 +538,7 @@ function submitPlanNewDay(event){
         toast('Indica un nombre y selecciona un tipo de día válido.',true);
         return;
     }
-    addPlanDay({name,dayType,dayTypeManual:!automatic,exercises:[]});
+    if(!addPlanDay({name,dayType,dayTypeManual:!automatic,exercises:[]}))return;
     $('plan-new-day-dialog').close();
     toast(`Día «${name}» añadido al plan. Recuerda guardar el plan.`);
 }
@@ -658,8 +664,37 @@ function renderPlanHeader() {
     $('plan-summary-description').textContent = description;
     $('plan-summary-status').textContent = state.activePlan ? `Plan activo · Versión ${state.activePlan.version}` : 'Nuevo plan · Versión 1';
     $('plan-save').querySelector('span').textContent = state.activePlan ? 'Guardar nueva versión' : 'Guardar plan';
+    renderSavedWeekCalendar();
 }
 
+
+function renderSavedWeekCalendar(){
+    const stage=$('plan-week-schedule');if(!stage)return;
+    const p=state.activePlan;
+    stage.hidden=!p?.cycleAnchorDate;
+    if(stage.hidden){stage.replaceChildren();return;}
+    stage.innerHTML='<div class="weekly-editor-heading"><strong>Calendario semanal</strong><small>Origen: '+escapeHtml(p.sourceWeekTemplateCode)+' · v'+p.sourceWeekTemplateVersion+' · Ciclo desde '+escapeHtml(p.cycleAnchorDate)+'</small></div><div class="weekly-calendar">'+Array.from({length:7},(_,i)=>{
+        const pos=i+1,index=state.planDays.findIndex(d=>d.weekPosition===pos),day=state.planDays[index];
+        return '<button type="button" class="weekly-day '+(!day?'is-rest':'')+'" data-saved-week-pos="'+pos+'" '+(!day?'disabled':'')+' aria-pressed="'+(!!day&&index===state.selectedPlanDayIndex)+'"><small>'+escapeHtml(FitCoreWeeklySelector.positionLabel(p.cycleAnchorDate,pos))+'</small><span class="weekly-day-icon">'+planDayIcon(day?.dayType||'REST')+'</span><span>'+escapeHtml(day?.name||'Descanso')+'</span></button>';
+    }).join('')+'</div><label class="weekly-position-edit">Posición de la sesión seleccionada<select id="plan-week-position">'+[...new Set([state.planDays[state.selectedPlanDayIndex]?.weekPosition,...FitCoreWeeklySelector.freePositions(state.planDays)])].filter(Boolean).sort((a,b)=>a-b).map(pos=>'<option value="'+pos+'" '+(pos===state.planDays[state.selectedPlanDayIndex]?.weekPosition?'selected':'')+'>'+escapeHtml(FitCoreWeeklySelector.positionLabel(p.cycleAnchorDate,pos))+'</option>').join('')+'</select></label><p class="template-review-note">Las posiciones libres son descanso. El orden de las tarjetas no altera el calendario. Los cambios manuales no están revalidados por el selector de equipamiento.</p>';
+}
+let planEditorBaseline=null;
+function planEditorSnapshot(){return JSON.stringify({owner:state.auth?.userId??null,active:state.activePlan?.id??null,date:$('plan-date').value,payload:planPayload()});}
+function recordPlanEditorBaseline(){planEditorBaseline=planEditorSnapshot();}
+function planEditorDirty(){return planEditorBaseline==null||planEditorSnapshot()!==planEditorBaseline;}
+function bindSavedWeekCalendar(){
+    const stage=$('plan-week-schedule');
+    stage.addEventListener('click',e=>{
+        const b=e.target.closest('[data-saved-week-pos]');if(!b)return;
+        const index=state.planDays.findIndex(d=>d.weekPosition===Number(b.dataset.savedWeekPos));
+        if(index<0)return;syncPlanEditor();state.selectedPlanDayIndex=index;renderPlanMode();
+    });
+    stage.addEventListener('change',e=>{
+        if(e.target.id!=='plan-week-position')return;
+        const day=state.planDays[state.selectedPlanDayIndex],pos=Number(e.target.value);
+        if(day&&FitCoreWeeklySelector.freePositions(state.planDays).includes(pos)){syncPlanEditor();day.weekPosition=pos;renderPlanMode();}
+    });
+}
 
 function renderPlanDayTabs() {
     const container = $('plan-day-tabs');
@@ -680,7 +715,7 @@ function renderPlanDayTabs() {
             </span>
 
             <span class="plan-day-tab-text">
-                <small>Día ${index + 1}</small>
+                <small>${day.weekPosition?'Posición '+day.weekPosition:'Día '+(index+1)}</small>
                 <strong>
                     ${escapeHtml(day.name || friendly(day.dayType))}
                 </strong>
@@ -1878,6 +1913,7 @@ function applyPlanEditDraft() {
         return false;
     }
 
+    if(state.activePlan?.cycleAnchorDate&&!automatic&&typeInput.value==='REST'){toast('Elimina la sesión para dejar libre esa posición de descanso.',true);return false;}
     if(!automatic&&typeInput.value==='REST'&&(day.cardioBlocks?.length||day.circuits?.length)){toast('Elimina los bloques de cardio y circuitos antes de clasificar el día como descanso.',true);return false;}
     day.name = nameInput.value.trim();
     day.dayTypeManual=!automatic;
@@ -1968,7 +2004,7 @@ function duplicateSelectedPlanDay(index=state.selectedPlanDayIndex) {
         }))
     };
 
-    addPlanDay(copy);
+    if(!addPlanDay(copy))return;
 
     toast(
         'Día duplicado. Guarda el plan cuando termines.'
@@ -2028,6 +2064,7 @@ function planPayload() {
     return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di)=>{
         const content=planDayContent(day);
         return {sourceDayId:day.sourceDayId??day.id??null,preservesTemplateMetadata:true,dayOrder:di+1,...content,
+            ...(state.activePlan?.cycleAnchorDate?{weekPosition:day.weekPosition}:{}),
             ...(day.templateImport?{templateImport:{...day.templateImport,customized:JSON.stringify(content)!==day.templateBaseline}}:{})};
     })};
 }
@@ -2046,6 +2083,7 @@ async function savePlan() {
     await Promise.all(state.planDays.map((day,index)=>refreshPlanDayClassification(index,false)));
     if(state.auth?.userId!==owner||(state.activePlan?.id??null)!==activeId||templatePlanSaveBusy)return;
     const payload = planPayload();
+    if(state.activePlan?.cycleAnchorDate&&!FitCoreWeeklySelector.validSchedule(payload.days))return toast('Revisa las posiciones únicas, los días activos y su contenido.',true);
     if(state.planDays.some(day=>!FitCorePlanCircuits.valid(day)))return toast('Revisa la estructura de los circuitos.',true);
     if(payload.days.some(d=>d.cardioBlocks.some(b=>!FitCorePlanCardio.valid(b))||(d.dayType==='REST'&&d.cardioBlocks.length)))return toast('Revisa los bloques de cardio y los días de descanso.',true);
     if(payload.days.some(d=>d.exercises.some(e=>(!FitCorePlanTargets.valid(e,exerciseDefaultUnit(e.exerciseVariantCode)==='SECONDS')||(e.countingMode==='PER_SIDE'&&!FitCorePlanTargets.supportsPerSide(state.variants.find(v=>v.code===e.exerciseVariantCode)))))))
@@ -2065,7 +2103,7 @@ async function savePlan() {
         }
         if(state.auth?.userId!==owner||(state.activePlan?.id??null)!==activeId)return;
         const body = state.activePlan ? {...payload, effectiveDate:$('plan-date').value} : {...payload, startDate:$('plan-date').value};
-        const path = state.activePlan ? `/api/users/${state.auth.userId}/workout-plans/${state.activePlan.id}` : `/api/users/${state.auth.userId}/workout-plans`;
+        const path = state.activePlan ? `/api/users/${state.auth.userId}/workout-plans/${state.activePlan.id}${state.activePlan.cycleAnchorDate?'/weekly-revision':''}` : `/api/users/${state.auth.userId}/workout-plans`;
         const result = await api(path, {method:state.activePlan?'PUT':'POST', body:JSON.stringify(body)});
         toast(state.activePlan ? 'Nueva revisión del plan creada.' : 'Plan creado correctamente.');
         if(state.auth?.userId===owner){state.activePlan = result; await loadActivePlan();}
@@ -2075,9 +2113,12 @@ async function savePlan() {
 
 async function loadActivePlan(silent = false) {
     if (!state.auth) return false;
+    const owner=state.auth.userId;
     try {
-        const summary = await api(`/api/users/${state.auth.userId}/workout-plans/active`);
-        const plan = await api(`/api/users/${state.auth.userId}/workout-plans/${summary.id}/detail`);
+        const summary = await api(`/api/users/${owner}/workout-plans/active`);
+        if(state.auth?.userId!==owner)return false;
+        const plan = await api(`/api/users/${owner}/workout-plans/${summary.id}/detail`);
+        if(state.auth?.userId!==owner)return false;
         state.activePlan = plan; $('plan-name').value = plan.name; $('plan-description').value = plan.description || ''; $('plan-date').value = today();
 
         state.planDays = [...(plan.days || [])]
@@ -2088,6 +2129,7 @@ async function loadActivePlan(silent = false) {
             )
             .map(day => ({
                 id: day.id,
+                weekPosition:day.weekPosition??null,
                 sourceDayId:day.id,sourceTemplateCode:day.sourceTemplateCode??null,sourceTemplateVersion:day.sourceTemplateVersion??null,
                 name: day.name,
                 dayType: day.dayType,
@@ -2117,10 +2159,12 @@ async function loadActivePlan(silent = false) {
             }));
 
         state.selectedPlanDayIndex = 0; renderPlanMode(); fillSessionDays(); $('metric-plan').textContent = `v${plan.version}`;
+        recordPlanEditorBaseline();
         if (!silent) toast('Plan activo cargado.');
         return true;
     } catch (error) {
-        if (error.status === 404) { state.activePlan = null; state.planDays = []; addPlanDay(); state.planDays[0].initialPlaceholder=true; renderPlanMode(); fillSessionDays(); $('metric-plan').textContent = 'Ninguno'; if (!silent) toast('Aún no existe un plan activo.'); }
+        if(state.auth?.userId!==owner)return false;
+        if (error.status === 404) { state.activePlan = null; state.planDays = []; addPlanDay(); state.planDays[0].initialPlaceholder=true; renderPlanMode(); fillSessionDays(); $('metric-plan').textContent = 'Ninguno'; recordPlanEditorBaseline(); if (!silent) toast('Aún no existe un plan activo.'); }
         else if (!silent) toast(error.message, true);
         return false;
     }
@@ -2902,7 +2946,7 @@ function fillSessionDays() {
     (state.activePlan?.days || []).filter(day=>day.dayType!=='REST').forEach(day => {
         select.add(
             new Option(
-                `${day.dayOrder}. ${day.name}`,
+                `${day.weekPosition?'Posición '+day.weekPosition:day.dayOrder+'.'} · ${day.name}`,
                 day.id
             )
         );
@@ -6041,6 +6085,7 @@ function bindEvents() {
     bindSessionCircuits();
     bindTemplateSelector();
     bindWeeklyProgramSelector();
+    bindSavedWeekCalendar();
     $('session-start').addEventListener('click',startSession); $('session-add-exercise').addEventListener('click',addSessionExercise); $('open-exercise-picker').addEventListener(
         'click',
         () => openExercisePicker('session')

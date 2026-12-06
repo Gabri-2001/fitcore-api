@@ -78,6 +78,17 @@ public class WorkoutPlanController {
                 .body(com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse.from(revised));
     }
 
+    @PutMapping("/{workoutPlanId}/weekly-revision")
+    @Operation(summary="Create a customized weekly revision preserving the original cycle anchor and origin")
+    public ResponseEntity<com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse> reviseWeeklyWorkoutPlan(
+            @PathVariable Long userId,@PathVariable Long workoutPlanId,
+            @Valid @RequestBody com.gabri.fitcoreapi.workout.dto.ReviseWorkoutPlanRequest request){
+        WorkoutPlan revised=workoutPlanService.reviseWeeklyWorkoutPlan(userId,workoutPlanId,
+                request.name(),request.description(),request.effectiveDate(),request.days());
+        return ResponseEntity.created(URI.create("/api/users/"+userId+"/workout-plans/"+revised.getId()))
+                .body(com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse.from(revised));
+    }
+
     @Operation(summary = "Duplicate any workout plan as a new active plan family")
     @PostMapping("/{workoutPlanId}/duplicate")
     public ResponseEntity<com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse> duplicateWorkoutPlan(

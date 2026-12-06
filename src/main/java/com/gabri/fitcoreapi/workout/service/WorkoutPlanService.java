@@ -165,6 +165,17 @@ public class WorkoutPlanService {
 
     public WorkoutPlan reviseWorkoutPlan(Long userId, Long workoutPlanId, String name,
             String description, LocalDate effectiveDate, List<CreateWorkoutDayRequest> dayRequests) {
+        return revise(userId,workoutPlanId,name,description,effectiveDate,dayRequests,false);
+    }
+
+    /** Explicit schedule-aware revision; the repeating cycle anchor and historical origin remain fixed. */
+    public WorkoutPlan reviseWeeklyWorkoutPlan(Long userId,Long workoutPlanId,String name,String description,
+            LocalDate effectiveDate,List<CreateWorkoutDayRequest> dayRequests){
+        return revise(userId,workoutPlanId,name,description,effectiveDate,dayRequests,true);
+    }
+
+    private WorkoutPlan revise(Long userId,Long workoutPlanId,String name,String description,
+            LocalDate effectiveDate,List<CreateWorkoutDayRequest> dayRequests,boolean weekly){
         WorkoutPlan current = lockedOwnedPlan(userId,workoutPlanId);
         if (!current.isActive()) {
             throw new BusinessRuleException("Only the active workout plan can be revised");
@@ -173,8 +184,11 @@ public class WorkoutPlanService {
             throw new BusinessRuleException("The revised plan cannot start before the current plan");
         }
 
-        if(current.isWeeklyScheduled())
-            throw new BusinessRuleException("La revisión de un plan semanal requiere un editor compatible con sus posiciones");
+        if(current.isWeeklyScheduled()!=weekly)
+            throw new BusinessRuleException("La revisión requiere un editor compatible con el calendario del plan");
+        if(weekly && (effectiveDate.isAfter(LocalDate.now(java.time.ZoneOffset.UTC)) || dayRequests==null || dayRequests.isEmpty()
+                ||dayRequests.size()>7||dayRequests.stream().anyMatch(d->d==null||!d.hasExplicitCircuits()||!d.hasExplicitCardioBlocks()||!d.preservesTemplateMetadata())))
+            throw new BusinessRuleException("La revisión semanal requiere fecha válida y todas las posiciones, cardio, circuitos y metadatos");
         requireExplicitCircuits(current, dayRequests);
         // Old editors only serialize exercises and would silently remove cardio.
         if (current.getWorkoutDays().stream().anyMatch(day -> !day.getCardioBlocks().isEmpty()) &&
@@ -185,9 +199,11 @@ public class WorkoutPlanService {
                 current.getVersion() + 1, true, effectiveDate, null);
         revised.setUser(current.getUser());
         revised.setPreviousPlan(current);
+        if(weekly)revised.recordWeeklyOrigin(current.getSourceWeekTemplateCode(),current.getSourceWeekTemplateVersion(),current.getCycleAnchorDate());
         requireTemplateMetadata(current,dayRequests);
         addStructure(revised, dayRequests == null ? List.of() : dayRequests,current);
         current.deactivate(endDateBefore(effectiveDate, current.getStartDate()));
+        if(weekly)workoutPlanRepository.flush();
         return workoutPlanRepository.save(revised);
     }
 
@@ -259,7 +275,14 @@ public class WorkoutPlanService {
 
     private void addStructure(WorkoutPlan plan, List<CreateWorkoutDayRequest> dayRequests,WorkoutPlan source) {
         var dayOrders = new HashSet<Integer>();
+        var weekPositions = new HashSet<Integer>();
         for (CreateWorkoutDayRequest dayRequest : dayRequests) {
+            Integer position=dayRequest.getWeekPosition();
+            if(plan.isWeeklyScheduled()){
+                if(position==null||position<1||position>7||!weekPositions.add(position)||dayRequest.getDayType()==WorkoutDayType.REST
+                        ||dayRequest.getExercises().isEmpty()&&dayRequest.getCardioBlocks().isEmpty())
+                    throw new BusinessRuleException("Cada sesión semanal debe tener actividad y una posición única del 1 al 7");
+            }else if(position!=null)throw new BusinessRuleException("El plan no tiene calendario semanal");
             if (!dayOrders.add(dayRequest.getDayOrder())) {
                 throw new BusinessRuleException("Workout day order must be unique within a plan");
             }
@@ -346,9 +369,11 @@ public class WorkoutPlanService {
             if(imported!=null && !imported.customized()){
                 if(!WorkoutDayResponse.from(canonical).equals(WorkoutDayResponse.from(day)))
                     throw new BusinessRuleException("La plantilla cambió o el borrador no coincide con la selección confirmada. Revisa el día antes de guardar.");
+                if(position!=null)canonical.assignWeekPosition(position);
                 plan.addWorkoutDay(canonical);
             }else{
                 // Explicit custom edits use the ordinary plan constraints, not a claim of equipment suitability.
+                if(position!=null)day.assignWeekPosition(position);
                 plan.addWorkoutDay(day);
             }
         }
