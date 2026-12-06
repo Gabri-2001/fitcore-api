@@ -34,10 +34,7 @@ public class WorkoutTemplateCircuit extends BaseEntity {
             String instructions) {
         this.template = Objects.requireNonNull(template);
         this.name = WorkoutDayTemplate.requireText(name, 120);
-        if (firstExerciseOrder < 1 || lastExerciseOrder <= firstExerciseOrder)
-            throw new IllegalArgumentException("Circuit needs at least two contiguous stations");
-        if (rounds < 1 || rounds > 30 || transitionRestSeconds < 0 || roundRestSeconds < 0)
-            throw new IllegalArgumentException("Invalid circuit rounds or rest");
+        CircuitRules.validate(firstExerciseOrder,lastExerciseOrder,rounds,transitionRestSeconds,roundRestSeconds);
         this.firstExerciseOrder = firstExerciseOrder;
         this.lastExerciseOrder = lastExerciseOrder;
         this.rounds = rounds;
@@ -54,10 +51,9 @@ public class WorkoutTemplateCircuit extends BaseEntity {
     public int getRoundRestSeconds() { return roundRestSeconds; }
     public String getInstructions() { return instructions; }
     public boolean contains(int order) { return order >= firstExerciseOrder && order <= lastExerciseOrder; }
-    public long getPlannedStationSets() { return (long) (lastExerciseOrder - firstExerciseOrder + 1) * rounds; }
+    public long getPlannedStationSets() { return CircuitRules.stationSets(firstExerciseOrder,lastExerciseOrder,rounds); }
     /** Between stations, then between rounds. No final rest and no double rest at round boundaries. */
     public long getPlannedRestSeconds() {
-        return (long) rounds * (lastExerciseOrder - firstExerciseOrder) * transitionRestSeconds
-                + (long) (rounds - 1) * roundRestSeconds;
+        return CircuitRules.restSeconds(firstExerciseOrder,lastExerciseOrder,rounds,transitionRestSeconds,roundRestSeconds);
     }
 }

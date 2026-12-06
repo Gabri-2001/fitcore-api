@@ -43,6 +43,69 @@ public class WorkoutDay extends BaseEntity {
     @OneToMany(mappedBy = "workoutDay", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<WorkoutDayCardioBlock> cardioBlocks = new ArrayList<>();
 
+    @OneToMany(mappedBy = "workoutDay", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<WorkoutDayCircuit> circuits = new ArrayList<>();
+
+    public record OrderedStep(int order, WorkoutExercise exercise, WorkoutDayCardioBlock cardioBlock) {}
+    public record ExecutionBlock(int order, List<OrderedStep> steps, WorkoutDayCircuit circuit) {
+        public boolean isCircuit() { return circuit != null; }
+    }
+
+    public List<WorkoutDayCircuit> getCircuits() {
+        return circuits.stream().sorted(java.util.Comparator.comparingInt(WorkoutDayCircuit::getFirstExerciseOrder)).toList();
+    }
+
+    public void addCircuit(String name,int first,int last,int rounds,int transitionRest,int roundRest,String instructions) {
+        if (dayType == WorkoutDayType.REST)
+            throw new IllegalArgumentException("Rest days cannot contain circuits");
+        var circuit = new WorkoutDayCircuit(this,name,first,last,rounds,transitionRest,roundRest,instructions);
+        if (circuits.stream().anyMatch(c -> first <= c.getLastExerciseOrder() && last >= c.getFirstExerciseOrder()))
+            throw new IllegalArgumentException("Circuits cannot overlap or nest");
+        validateCircuitStations(circuit);
+        circuits.add(circuit);
+    }
+
+    private void validateCircuitStations(WorkoutDayCircuit circuit) {
+        var stations=workoutExercises.stream().filter(e -> circuit.contains(e.getExerciseOrder())).toList();
+        if (stations.size() != (long)circuit.getLastExerciseOrder()-circuit.getFirstExerciseOrder()+1 ||
+                stations.stream().map(WorkoutExercise::getExerciseOrder).distinct().count()!=stations.size() ||
+                cardioBlocks.stream().anyMatch(b -> circuit.contains(b.getBlockOrder())))
+            throw new IllegalArgumentException("Circuit requires contiguous, unique exercise slots without cardio blocks");
+        stations.forEach(e -> CircuitRules.validateStation(e.getSets(),e.getRestSeconds()));
+    }
+
+    public boolean isCircuitStation(int order) { return circuits.stream().anyMatch(c -> c.contains(order)); }
+
+    public List<OrderedStep> getOrderedSteps() {
+        var steps=new ArrayList<OrderedStep>();
+        workoutExercises.forEach(e -> steps.add(new OrderedStep(e.getExerciseOrder(),e,null)));
+        cardioBlocks.forEach(b -> steps.add(new OrderedStep(b.getBlockOrder(),null,b)));
+        return steps.stream().sorted(java.util.Comparator.comparingInt(OrderedStep::order)).toList();
+    }
+
+    /** Grouped view for future execution; never flatten station rounds into independent exercises. */
+    public List<ExecutionBlock> getExecutionBlocks() {
+        circuits.forEach(this::validateCircuitStations);
+        var steps=getOrderedSteps();
+        var blocks=new ArrayList<ExecutionBlock>();
+        for(var step:steps) {
+            var circuit=getCircuits().stream().filter(c -> c.contains(step.order())).findFirst().orElse(null);
+            if(circuit==null) blocks.add(new ExecutionBlock(step.order(),List.of(step),null));
+            else if(step.order()==circuit.getFirstExerciseOrder())
+                blocks.add(new ExecutionBlock(step.order(),steps.stream().filter(s -> circuit.contains(s.order())).toList(),circuit));
+        }
+        return List.copyOf(blocks);
+    }
+
+    public long getPlannedExerciseSets() {
+        long count=0;
+        for(var block:getExecutionBlocks()) {
+            if(block.isCircuit()) count+=block.circuit().getPlannedStationSets();
+            else if(block.steps().getFirst().exercise()!=null) count+=block.steps().getFirst().exercise().getSets();
+        }
+        return count;
+    }
+
     public List<WorkoutDayCardioBlock> getCardioBlocks() {
         return cardioBlocks.stream().sorted(java.util.Comparator.comparingInt(WorkoutDayCardioBlock::getBlockOrder)).toList();
     }
@@ -51,6 +114,7 @@ public class WorkoutDay extends BaseEntity {
         java.util.Objects.requireNonNull(block);
         if (dayType == WorkoutDayType.REST)
             throw new IllegalArgumentException("Un día de descanso no admite cardio planificado");
+        if (isCircuitStation(block.getBlockOrder())) throw new IllegalArgumentException("Cardio cannot occupy a circuit station");
         if (cardioBlocks.stream().anyMatch(b -> b.getBlockOrder() == block.getBlockOrder())
                 || workoutExercises.stream().anyMatch(e -> java.util.Objects.equals(e.getExerciseOrder(), block.getBlockOrder())))
             throw new IllegalArgumentException("La posición del cardio está duplicada");
@@ -72,6 +136,7 @@ public class WorkoutDay extends BaseEntity {
     }
 
     public void addWorkoutExercise(WorkoutExercise workoutExercise) {
+        if (isCircuitStation(workoutExercise.getExerciseOrder())) throw new IllegalArgumentException("Circuit station already assigned");
         if (cardioBlocks.stream().anyMatch(b -> java.util.Objects.equals(b.getBlockOrder(), workoutExercise.getExerciseOrder())))
             throw new IllegalArgumentException("La posición del ejercicio coincide con un bloque de cardio");
         workoutExercises.add(workoutExercise);

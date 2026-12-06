@@ -61,6 +61,8 @@ public class WorkoutPlanService {
 
         WorkoutPlan previousActivePlan = workoutPlanRepository.findByUserAndActiveTrue(user).orElse(null);
 
+        if (previousActivePlan != null) rejectCircuitRevision(previousActivePlan);
+
         UUID planGroupId = previousActivePlan == null
                 ? UUID.randomUUID()
                 : previousActivePlan.getPlanGroupId();
@@ -134,6 +136,8 @@ public class WorkoutPlanService {
         WorkoutDay day = workoutDayRepository.findByIdAndWorkoutPlanIdAndWorkoutPlanUserId(
                         workoutDayId, workoutPlanId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workout day not found with id: " + workoutDayId));
+        if (!day.getCircuits().isEmpty())
+            throw new BusinessRuleException("Los circuitos requieren un editor compatible");
         if (!day.getCardioBlocks().isEmpty())
             throw new BusinessRuleException("Utiliza una revisión con orden completo de ejercicios y cardio");
         List<WorkoutExercise> current = workoutExerciseRepository.findByWorkoutDayOrderByExerciseOrder(day);
@@ -164,6 +168,7 @@ public class WorkoutPlanService {
             throw new BusinessRuleException("The revised plan cannot start before the current plan");
         }
 
+        rejectCircuitRevision(current);
         // Old editors only serialize exercises and would silently remove cardio.
         if (current.getWorkoutDays().stream().anyMatch(day -> !day.getCardioBlocks().isEmpty()) &&
                 (dayRequests == null || dayRequests.isEmpty() ||
@@ -180,6 +185,7 @@ public class WorkoutPlanService {
 
     public WorkoutPlan duplicateWorkoutPlan(Long userId, Long workoutPlanId, String name, LocalDate startDate) {
         WorkoutPlan source = getWorkoutPlanById(userId, workoutPlanId);
+        rejectCircuitRevision(source);
         WorkoutPlan active = workoutPlanRepository.findByUserAndActiveTrue(source.getUser()).orElse(null);
         if (active != null) {
             active.deactivate(endDateBefore(startDate, active.getStartDate()));
@@ -190,6 +196,11 @@ public class WorkoutPlanService {
         duplicate.setUser(source.getUser());
         copyStructure(source, duplicate);
         return workoutPlanRepository.save(duplicate);
+    }
+
+    private void rejectCircuitRevision(WorkoutPlan plan) {
+        if (plan.getWorkoutDays().stream().anyMatch(day -> !day.getCircuits().isEmpty()))
+            throw new BusinessRuleException("Actualiza el editor para trabajar con planes que contienen circuitos");
     }
 
     private LocalDate endDateBefore(LocalDate newStartDate, LocalDate oldStartDate) {

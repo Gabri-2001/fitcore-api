@@ -202,6 +202,20 @@ class WorkoutSessionPlanImportTest {
     }
 
     @Test
+    void refusesToFlattenCircuitEvenForCardioAwareClients() {
+        var day = day(21L);
+        day.addWorkoutExercise(new WorkoutExercise(null,1,10,0,1));
+        day.addWorkoutExercise(new WorkoutExercise(null,1,10,0,2));
+        day.addCircuit("A",1,2,3,30,90,null);
+        when(users.findById(7L)).thenReturn(Optional.of(user));
+        when(user.getId()).thenReturn(7L);
+        when(entityManager.find(WorkoutDay.class,21L)).thenReturn(day);
+        assertThrows(BusinessRuleException.class, () -> service.createWorkoutSession(7L,21L,LocalDate.now(),
+                WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,null,null,null,null,false,true));
+        verify(sessions,never()).save(any());
+    }
+
+    @Test
     void extendedPlanTargetsAreReturnedWithoutInventingPerformedValues() {
         WorkoutDay day = day(21L);
         WorkoutExercise first = planned("reps", 1, 2, 8, null, 90, "EXTERNAL_LOAD");

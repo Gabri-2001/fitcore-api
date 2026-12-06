@@ -156,10 +156,15 @@ public class WorkoutExercise extends BaseEntity {
         if (exerciseOrder == null || exerciseOrder < 1) {
             throw new IllegalArgumentException("Exercise order must be greater than zero");
         }
+        if (workoutDay != null && !java.util.Objects.equals(this.exerciseOrder,exerciseOrder) &&
+                (workoutDay.isCircuitStation(this.exerciseOrder) || workoutDay.isCircuitStation(exerciseOrder)))
+            throw new IllegalArgumentException("Circuit station order requires a full plan revision");
         this.exerciseOrder = exerciseOrder;
     }
 
     public void updatePrescription(ExerciseVariant exerciseVariant, Integer sets, Integer reps, Integer restSeconds) {
+        if (workoutDay != null && workoutDay.isCircuitStation(exerciseOrder))
+            CircuitRules.validateStation(sets,restSeconds);
         this.exerciseVariant = exerciseVariant;
         this.sets = sets;
         this.reps = reps;

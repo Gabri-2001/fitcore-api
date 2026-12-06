@@ -126,8 +126,7 @@ public class WorkoutDayTemplate extends BaseEntity {
 
     private static void requireCircuitStationPrescription(TrainingPrescription prescription) {
         Objects.requireNonNull(prescription);
-        if (prescription.getSets() != 1 || prescription.getRestSeconds() != 0)
-            throw new IllegalArgumentException("Circuit station options require one set per round and circuit-owned rest");
+        CircuitRules.validateStation(prescription.getSets(),prescription.getRestSeconds());
     }
 
     public List<WorkoutTemplateCircuit> getCircuits() {

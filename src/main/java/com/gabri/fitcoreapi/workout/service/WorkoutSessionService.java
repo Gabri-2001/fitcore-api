@@ -138,6 +138,8 @@ public class WorkoutSessionService {
      * belonging to an existing session.
      */
     private void populateFromWorkoutDay(WorkoutSession session, WorkoutDay workoutDay, boolean supportsCardio) {
+        if (!workoutDay.getCircuits().isEmpty())
+            throw new BusinessRuleException("El registro de circuitos todavía no está disponible");
         if (!supportsCardio && !workoutDay.getCardioBlocks().isEmpty())
             throw new BusinessRuleException("El cliente debe admitir el registro cardiovascular de la sesión");
         if (supportsCardio) workoutDay.getCardioBlocks().forEach(session::addCardioBlock);
