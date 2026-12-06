@@ -11,7 +11,35 @@ function groups(detail){const result=[];for(const step of detail.steps){const ci
 function requiredCapabilities(detail){return [...new Set(detail.steps.flatMap(s=>s.cardio?s.cardio.required:s.options.flatMap(o=>o.required)))].sort();}
 function selectedWork(resolution){return resolution.steps.filter(s=>s.selected).map(s=>({code:s.selected.variantCode,sets:s.selected.dose.sets*(resolution.circuits.find(c=>s.order>=c.firstOrder&&s.order<=c.lastOrder)?.rounds??1)}));}
 function previewPayload(inventory,preferences){return {inventory:[...new Set(inventory)].sort(),preferences:[...preferences.entries()].sort((a,b)=>a[0]-b[0]).map(([stepOrder,optionOrder])=>({stepOrder,optionOrder}))};}
-const api=Object.freeze({categories,filter,range,duration,target,primaryWork,groups,requiredCapabilities,selectedWork,previewPayload});
+function draftDay(detail,preview,inventory){
+    const t=detail.template,r=preview?.resolution;
+    if(!preview?.readyForGeneration||!r?.fullyAvailable||r.blockedOrders.length||r.code!==t.code||r.version!==t.version)
+        throw Error('Confirma una plantilla compatible antes de añadirla.');
+    const exercises=[],cardioBlocks=[],preferences=new Map();
+    for(const step of r.steps){
+        if(step.cardio){
+            const c=step.cardio;
+            if(c.status!=='AVAILABLE')throw Error('Cardio no disponible.');
+            cardioBlocks.push({blockOrder:step.order,modality:c.modality,phase:c.phase,intensity:c.intensity,
+                durationMinSeconds:c.minSeconds,durationMaxSeconds:c.maxSeconds,targetDistanceMeters:c.targetDistanceMeters??null,instructions:c.instructions??null});
+        }else{
+            const o=step.selected;
+            if(!o||o.status!=='AVAILABLE')throw Error('Hay ejercicios sin resolver.');
+            const d=o.dose,timed=d.unit==='SECONDS';
+            preferences.set(step.order,o.optionOrder);
+            exercises.push({exerciseVariantCode:o.variantCode,sets:d.sets,reps:timed?null:d.min,
+                repsMax:!timed&&d.max!==d.min?d.max:null,targetDurationSeconds:timed?d.min:null,
+                targetDurationMaxSeconds:timed&&d.max!==d.min?d.max:null,targetDistanceMeters:null,
+                restSeconds:d.restSeconds,targetRirMin:d.rirMin??null,targetRirMax:d.rirMax??null,countingMode:d.countingMode,
+                executionInstructions:o.rationale??null,requirementNotes:o.requirementNotes??null});
+        }
+    }
+    const circuits=r.circuits.map(c=>({name:c.name,firstExerciseOrder:c.firstOrder,lastExerciseOrder:c.lastOrder,rounds:c.rounds,
+        transitionRestSeconds:c.transitionRestSeconds,roundRestSeconds:c.roundRestSeconds,instructions:c.instructions??null}));
+    return {name:t.name,dayType:t.dayType,dayTypeManual:true,sourceTemplateCode:t.code,sourceTemplateVersion:t.version,
+        exercises,cardioBlocks,circuits,templateImport:{code:t.code,version:t.version,...previewPayload(inventory,preferences)}};
+}
+const api=Object.freeze({categories,filter,range,duration,target,primaryWork,groups,requiredCapabilities,selectedWork,previewPayload,draftDay});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.FitCoreTemplateSelector=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
@@ -97,7 +125,7 @@ function renderTemplateDetail(detail){
     const t=detail.template;
     templateTitle(t.name,'Principiante · Versión '+t.version,true);
     const groups=FitCoreTemplateSelector.groups(detail);
-    $('template-selector-content').innerHTML='<div class="template-detail-layout"><section class="template-detail-main"><p class="template-description">'+escapeHtml(t.description||'')+'</p><div class="template-detail-metrics"><span><strong>'+t.exerciseCount+'</strong> ejercicios</span><span><strong>'+t.plannedExerciseSets+'</strong> series</span><span><strong>'+t.alternativeCount+'</strong> alternativas</span></div><h3>Sesión planificada</h3>'+(groups.length?groups.map(g=>g.step?templateStepMarkup(g.step):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><div><strong>'+escapeHtml(g.circuit.name)+'</strong><small>'+g.circuit.rounds+' rondas · '+g.steps.length+' estaciones</small></div></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateStepMarkup(s,true)).join('')+'</section>').join(''):'<p class="template-state">Día de recuperación. Sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div><p class="template-review-note">Vista de las opciones principales; el material no está confirmado.</p></aside></div><p class="template-review-note">Plantilla en revisión profesional. Confirma el equipamiento para adaptar la sesión. La incorporación al plan se habilitará en la siguiente fase.</p><div class="template-adapt-actions"><button type="button" class="button button-primary" data-template-action="equipment">Configurar equipamiento y alternativas</button></div>';
+    $('template-selector-content').innerHTML='<div class="template-detail-layout"><section class="template-detail-main"><p class="template-description">'+escapeHtml(t.description||'')+'</p><div class="template-detail-metrics"><span><strong>'+t.exerciseCount+'</strong> ejercicios</span><span><strong>'+t.plannedExerciseSets+'</strong> series</span><span><strong>'+t.alternativeCount+'</strong> alternativas</span></div><h3>Sesión planificada</h3>'+(groups.length?groups.map(g=>g.step?templateStepMarkup(g.step):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><div><strong>'+escapeHtml(g.circuit.name)+'</strong><small>'+g.circuit.rounds+' rondas · '+g.steps.length+' estaciones</small></div></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateStepMarkup(s,true)).join('')+'</section>').join(''):'<p class="template-state">Día de recuperación. Sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div><p class="template-review-note">Vista de las opciones principales; el material no está confirmado.</p></aside></div><p class="template-review-note">Plantilla en revisión profesional. Confirma el equipamiento para adaptar la sesión y añadirla al borrador.</p><div class="template-adapt-actions"><button type="button" class="button button-primary" data-template-action="equipment">Configurar equipamiento y alternativas</button></div>';
 }
 async function renderTemplateAnatomy(detail,epoch,owner,resolution=null){
     const work=resolution?FitCoreTemplateSelector.selectedWork(resolution):FitCoreTemplateSelector.primaryWork(detail);
@@ -139,6 +167,7 @@ function bindTemplateSelector(){
         if(b.dataset.templateAction==='manual'){dialog.close();openPlanNewDayDialog();return;}
         if(b.dataset.templateAction==='equipment'){renderTemplateEquipment();return;}
         if(b.dataset.templateAction==='evaluate'){void requestTemplatePreview();return;}
+        if(b.dataset.templateAction==='add-day'){appendConfirmedTemplateDay();return;}
         if(b.dataset.templateAction==='reset-preferences'){templateSelector.preferences.clear();void requestTemplatePreview();return;}
         if(b.dataset.templateAction==='library'){void loadTemplateLibrary();return;}
         if(b.dataset.templateAction==='retry-detail'&&templateSelector.last){void loadTemplateDetail(templateSelector.last.code,templateSelector.last.version);return;}
@@ -216,5 +245,22 @@ function renderTemplateEquipmentResult(detail,result){
         const msg={EQUIPMENT_UNAVAILABLE:'Material no disponible',PREFERRED_OPTION_UNAVAILABLE:'La alternativa elegida ya no está disponible. Selecciona otra opción o vuelve al modo automático.',DUPLICATE_SELECTED_VARIANT:'El mismo ejercicio se ha seleccionado dos veces. Elige otra alternativa.',VARIANT_REUSED:'Hay variantes reutilizadas entre posiciones.'}[i.code]||'Revisión recomendada: '+i.code;
         return '<p class="template-review-note">'+(i.step!=null?'Paso '+i.step+' · ':'')+escapeHtml(msg)+'</p>';
     }).join('');
-    $('template-equipment-result').innerHTML='<section class="template-compatibility"><h3>'+ (result.readyForGeneration?'Equipamiento compatible':'Plantilla pendiente de resolver')+'</h3><p>'+ (r.steps.length-blocked)+' de '+r.steps.length+' posiciones disponibles'+(result.readyForGeneration?'':' · No se puede generar todavía')+'</p>'+issues+'<button type="button" class="button button-secondary" data-template-action="reset-preferences">Restablecer selección automática</button></section><div class="template-detail-layout"><section>'+ (groups.length?groups.map(g=>g.step?templateResolvedStep(g.step,detail):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><strong>'+escapeHtml(g.circuit.name)+' · '+g.circuit.rounds+' rondas</strong></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateResolvedStep(s,detail,true)).join('')+'</section>').join(''):'<p>Día de descanso sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular adaptado</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div></aside></div><p class="template-review-note">La compatibilidad del material no garantiza la idoneidad física. Plantilla pendiente de revisión profesional. Incorporación al plan aún no habilitada.</p>';
+    $('template-equipment-result').innerHTML='<section class="template-compatibility"><h3>'+ (result.readyForGeneration?'Equipamiento compatible':'Plantilla pendiente de resolver')+'</h3><p>'+ (r.steps.length-blocked)+' de '+r.steps.length+' posiciones disponibles'+(result.readyForGeneration?'':' · No se puede generar todavía')+'</p>'+issues+'<button type="button" class="button button-secondary" data-template-action="reset-preferences">Restablecer selección automática</button></section><div class="template-detail-layout"><section>'+ (groups.length?groups.map(g=>g.step?templateResolvedStep(g.step,detail):'<section class="template-circuit"><header><span class="template-icon">'+planDayIcon('CONDITIONING')+'</span><strong>'+escapeHtml(g.circuit.name)+' · '+g.circuit.rounds+' rondas</strong></header><div class="template-dose"><span>'+g.circuit.transitionRestSeconds+' s entre estaciones</span><span>'+g.circuit.roundRestSeconds+' s entre rondas</span></div>'+plannedCueMarkup(g.circuit.instructions,null)+g.steps.map(s=>templateResolvedStep(s,detail,true)).join('')+'</section>').join(''):'<p>Día de descanso sin actividad obligatoria.</p>')+'</section><aside class="template-detail-aside"><h3>Resumen muscular adaptado</h3><div id="template-anatomy" class="template-anatomy"></div><p id="template-anatomy-caption" role="status">Calculando activaciones…</p><div id="template-muscle-list"></div></aside></div><p class="template-review-note">La compatibilidad del material no garantiza la idoneidad física. Plantilla pendiente de revisión profesional. Los cambios manuales posteriores no se evaluarán automáticamente.</p><div class="template-adapt-actions"><span>Se añadirá una copia editable. No se guardará el plan todavía.</span><button type="button" class="button button-primary" data-template-action="add-day" '+(result.readyForGeneration?'':'disabled')+'>Añadir día al plan</button></div>';
+}
+
+function appendConfirmedTemplateDay(){
+    const detail=templateSelector.detail,preview=templateSelector.preview;
+    if(templateSelector.mode!=='equipment'||!detail||!preview||!templateCurrent(templateSelector.epoch,templateSelector.owner))return;
+    try{
+        const day=FitCoreTemplateSelector.draftDay(detail,preview,templateSelector.inventory);
+        syncPlanEditor();
+        // Only replace the pristine placeholder created automatically when there is no active plan.
+        const first=state.planDays[0];
+        if(!state.activePlan&&state.planDays.length===1&&first.initialPlaceholder&&
+                first.name==='Nueva sesión'&&first.dayType==='FULL_BODY'&&first.dayTypeManual===false&&
+                !first.exercises.length&&!first.cardioBlocks?.length&&!first.circuits?.length)state.planDays=[];
+        templateDialog().close();
+        addPlanDay(day);
+        toast('Plantilla añadida al borrador. Guarda el plan cuando termines.');
+    }catch(error){toast(error.message,true);}
 }

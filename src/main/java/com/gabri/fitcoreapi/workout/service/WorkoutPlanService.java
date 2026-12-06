@@ -29,15 +29,17 @@ public class WorkoutPlanService {
     private final ExerciseVariantRepository exerciseVariantRepository;
     private final WorkoutDayRepository workoutDayRepository;
     private final WorkoutExerciseRepository workoutExerciseRepository;
+    private final TemplatePlanGenerationService templateGenerator;
 
     public WorkoutPlanService(WorkoutPlanRepository workoutPlanRepository, UserRepository userRepository,
             ExerciseVariantRepository exerciseVariantRepository, WorkoutDayRepository workoutDayRepository,
-            WorkoutExerciseRepository workoutExerciseRepository) {
+            WorkoutExerciseRepository workoutExerciseRepository, TemplatePlanGenerationService templateGenerator) {
         this.workoutPlanRepository = workoutPlanRepository;
         this.userRepository = userRepository;
         this.exerciseVariantRepository = exerciseVariantRepository;
         this.workoutDayRepository = workoutDayRepository;
         this.workoutExerciseRepository = workoutExerciseRepository;
+        this.templateGenerator=templateGenerator;
     }
 
     public WorkoutPlan createWorkoutPlan(
@@ -56,11 +58,12 @@ public class WorkoutPlanService {
             LocalDate startDate,
             List<CreateWorkoutDayRequest> dayRequests
     ) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+        User user = lockUser(userId);
 
         WorkoutPlan previousActivePlan = workoutPlanRepository.findByUserAndActiveTrue(user).orElse(null);
 
+        if(previousActivePlan!=null && dayRequests!=null && dayRequests.stream().anyMatch(d->d!=null&&d.getTemplateImport()!=null))
+            throw new BusinessRuleException("Ya existe un plan activo. Recarga el plan y crea una revisión explícita.");
         if (previousActivePlan != null) requireExplicitCircuits(previousActivePlan, dayRequests);
 
         UUID planGroupId = previousActivePlan == null
@@ -128,7 +131,7 @@ public class WorkoutPlanService {
 
     public WorkoutDayResponse reorderExercises(Long userId, Long workoutPlanId, Long workoutDayId,
             List<Long> orderedExerciseIds) {
-        WorkoutPlan plan = getWorkoutPlanById(userId, workoutPlanId);
+        WorkoutPlan plan = lockedOwnedPlan(userId,workoutPlanId);
         if (!plan.isActive()) {
             throw new BusinessRuleException("Only an active workout plan can be reordered");
         }
@@ -160,7 +163,7 @@ public class WorkoutPlanService {
 
     public WorkoutPlan reviseWorkoutPlan(Long userId, Long workoutPlanId, String name,
             String description, LocalDate effectiveDate, List<CreateWorkoutDayRequest> dayRequests) {
-        WorkoutPlan current = getWorkoutPlanById(userId, workoutPlanId);
+        WorkoutPlan current = lockedOwnedPlan(userId,workoutPlanId);
         if (!current.isActive()) {
             throw new BusinessRuleException("Only the active workout plan can be revised");
         }
@@ -185,7 +188,7 @@ public class WorkoutPlanService {
     }
 
     public WorkoutPlan duplicateWorkoutPlan(Long userId, Long workoutPlanId, String name, LocalDate startDate) {
-        WorkoutPlan source = getWorkoutPlanById(userId, workoutPlanId);
+        WorkoutPlan source = lockedOwnedPlan(userId,workoutPlanId);
         WorkoutPlan active = workoutPlanRepository.findByUserAndActiveTrue(source.getUser()).orElse(null);
         if (active != null) {
             active.deactivate(endDateBefore(startDate, active.getStartDate()));
@@ -196,6 +199,17 @@ public class WorkoutPlanService {
         duplicate.setUser(source.getUser());
         copyStructure(source, duplicate);
         return workoutPlanRepository.save(duplicate);
+    }
+
+    private User lockUser(Long userId){
+        return userRepository.findForTemplatePlanUpdate(userId)
+                .orElseThrow(()->new ResourceNotFoundException("User not found with id: "+userId));
+    }
+
+    private WorkoutPlan lockedOwnedPlan(Long userId,Long planId){
+        var user=lockUser(userId);
+        return workoutPlanRepository.findByIdAndUser(planId,user)
+                .orElseThrow(()->new ResourceNotFoundException("Workout plan not found for user"));
     }
 
     private void requireExplicitCircuits(WorkoutPlan plan, List<CreateWorkoutDayRequest> days) {
@@ -246,6 +260,21 @@ public class WorkoutPlanService {
                 var original=source.getWorkoutDays().stream().filter(d->dayRequest.getSourceDayId().equals(d.getId()))
                         .findFirst().orElseThrow(()->new BusinessRuleException("El día de origen no pertenece al plan actual"));
                 day.copyTemplateOrigin(original);
+            }
+            WorkoutDay canonical=null;
+            var imported=dayRequest.getTemplateImport();
+            if(imported!=null){
+                if(dayRequest.getSourceDayId()!=null)
+                    throw new BusinessRuleException("No se puede combinar un día guardado y una plantilla nueva");
+                if(!dayRequest.preservesTemplateMetadata())
+                    throw new BusinessRuleException("El editor debe conservar los metadatos de la plantilla");
+                var selection=imported.toSelection();
+                var generated=templateGenerator.materializeDay(selection,dayRequest.getDayOrder());
+                long selectedCount=generated.report().resolution().steps().stream().filter(step->step.selected()!=null).count();
+                if(selection.preferences().size()!=selectedCount)
+                    throw new BusinessRuleException("Confirma todas las opciones de la plantilla antes de guardar");
+                canonical=generated.day();
+                day.copyTemplateOrigin(canonical);
             }
             var exerciseOrders = new HashSet<Integer>();
             for (var exerciseRequest : dayRequest.getExercises()) {
@@ -304,7 +333,14 @@ public class WorkoutPlanService {
                     if (!exerciseOrders.contains(position))
                         throw new BusinessRuleException("El orden conjunto de actividades debe ser consecutivo");
             }
-            plan.addWorkoutDay(day);
+            if(imported!=null && !imported.customized()){
+                if(!WorkoutDayResponse.from(canonical).equals(WorkoutDayResponse.from(day)))
+                    throw new BusinessRuleException("La plantilla cambió o el borrador no coincide con la selección confirmada. Revisa el día antes de guardar.");
+                plan.addWorkoutDay(canonical);
+            }else{
+                // Explicit custom edits use the ordinary plan constraints, not a claim of equipment suitability.
+                plan.addWorkoutDay(day);
+            }
         }
     }
 }

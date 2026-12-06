@@ -37,7 +37,9 @@ test('selector loads actual API read-only, preserves manual entry and reuses ana
  assert.doesNotMatch(js,/method:\s*['"](?:PUT|DELETE|PATCH)['"]/);
  assert.equal((js.match(/method:\s*'POST'/g)||[]).length,1);
  assert.match(js,/\/preview'\s*,\{method:'POST'/);
- assert.doesNotMatch(js,/state\.planDays\s*(?:=|\.push|\.splice)/);
+ assert.doesNotMatch(js,/state\.planDays\.(?:push|splice)/);
+ assert.match(js,/first\.initialPlaceholder/);
+ assert.match(js,/addPlanDay\(day\)/);
  assert.ok(html.indexOf('template-selector.js')<html.indexOf('src="./app.js"'));
  assert.match(html,/id="template-selector-dialog"/);
 });
@@ -53,4 +55,43 @@ test('equipment list is the union of actual options and cardio, not a presumed g
 test('adapted muscle summary uses only chosen slots and counts circuit rounds exactly once',()=>{
  const r={steps:[{order:1,selected:{variantCode:'alternative',dose:{sets:1}}},{order:2,selected:null},{order:3,cardio:{}},{order:4,selected:{variantCode:'other',dose:{sets:2}}}],circuits:[{firstOrder:1,lastOrder:2,rounds:3}]};
  assert.deepEqual(model.selectedWork(r),[{code:'alternative',sets:3},{code:'other',sets:2}]);
+});
+
+test('confirmed draft freezes exact selected alternatives and preserves mixed step order and cues',()=>{
+ const detail={template:{code:'test',version:2,name:'Mixto',dayType:'MIXED'}};
+ const selection={optionOrder:3,variantCode:'alternative',status:'AVAILABLE',dose:{sets:2,unit:'REPETITIONS',min:5,max:8,countingMode:'TOTAL',rirMin:3,rirMax:4,restSeconds:90},rationale:'Cue',requirementNotes:'Support'};
+ const timed={optionOrder:1,variantCode:'timed',status:'AVAILABLE',dose:{sets:2,unit:'SECONDS',min:20,max:30,countingMode:'PER_SIDE',rirMin:null,rirMax:null,restSeconds:60}};
+ const cardio={status:'AVAILABLE',modality:'WALK',phase:'WARM_UP',intensity:'EASY',minSeconds:300,maxSeconds:300,instructions:'Warm'};
+ const preview={readyForGeneration:true,resolution:{code:'test',version:2,fullyAvailable:true,blockedOrders:[],steps:[{order:1,cardio},{order:2,selected:selection},{order:3,selected:timed}],circuits:[]}};
+ const day=model.draftDay(detail,preview,new Set(['FLOOR_SPACE','SAFE_WALKING_SURFACE']));
+ assert.deepEqual(day.templateImport.preferences,[{stepOrder:2,optionOrder:3},{stepOrder:3,optionOrder:1}]);
+ assert.equal(day.exercises[0].reps,5);assert.equal(day.exercises[0].repsMax,8);
+ assert.equal(day.exercises[0].executionInstructions,'Cue');assert.equal(day.exercises[0].requirementNotes,'Support');
+ assert.equal(day.exercises[1].reps,null);assert.equal(day.exercises[1].targetDurationMaxSeconds,30);
+ assert.equal(day.exercises[1].countingMode,'PER_SIDE');
+ const cardioModel=require(path.join(root,'plan-cardio.js'));
+ assert.deepEqual(cardioModel.serialize(day,e=>e).exercises.map(e=>e.exerciseOrder),[2,3]);
+ day.exercises[0].reps=9;assert.equal(selection.dose.min,5);
+ assert.throws(()=>model.draftDay(detail,{...preview,readyForGeneration:false},new Set()));
+ assert.throws(()=>model.draftDay({template:{...detail.template,version:1}},preview,new Set()));
+});
+test('rest and circuit drafts preserve grouping and do not invent sets',()=>{
+ const t={code:'rest',version:2,name:'Descanso',dayType:'REST'};
+ const r={code:'rest',version:2,fullyAvailable:true,blockedOrders:[],steps:[],circuits:[]};
+ const rest=model.draftDay({template:t},{readyForGeneration:true,resolution:r},new Set());
+ assert.deepEqual(rest.exercises,[]);assert.deepEqual(rest.templateImport.preferences,[]);
+ const dose={sets:1,unit:'REPETITIONS',min:8,max:10,countingMode:'TOTAL',restSeconds:0};
+ const circuit={name:'A',firstOrder:1,lastOrder:2,rounds:2,transitionRestSeconds:60,roundRestSeconds:120,instructions:'Easy'};
+ const day=model.draftDay({template:{...t,name:'Circuito',dayType:'CONDITIONING'}},
+  {readyForGeneration:true,resolution:{...r,steps:[{order:1,selected:{optionOrder:1,variantCode:'a',status:'AVAILABLE',dose}},{order:2,selected:{optionOrder:1,variantCode:'b',status:'AVAILABLE',dose}}],circuits:[circuit]}},new Set());
+ assert.equal(day.exercises.length,2);assert.equal(day.exercises[0].sets,1);
+ assert.equal(day.circuits[0].rounds,2);assert.equal(day.circuits[0].lastExerciseOrder,2);
+ const circuits=require(path.join(root,'plan-circuits.js'));
+ assert.equal(circuits.valid(day),true);assert.equal(circuits.effective(day).reduce((a,e)=>a+e.sets,0),4);
+});
+test('plan payload records customization and requires explicit save confirmation',()=>{
+ const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
+ assert.match(app,/customized:JSON\.stringify\(content\)!==day\.templateBaseline/);
+ assert.match(app,/confirmAction\('Guardar plan con plantillas'/);
+ assert.match(app,/templatePlanSaveBusy/);
 });

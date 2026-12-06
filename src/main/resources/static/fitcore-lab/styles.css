@@ -5056,3 +5056,5 @@ body.resting .toast-region { bottom: 190px; }
 .template-option-select select{width:100%;min-width:0;}
 .template-missing{color:#8e501d!important;overflow-wrap:anywhere;}
 @media(max-width:680px){.template-inventory-grid{grid-template-columns:1fr;}.template-adapt-actions .button{width:100%;}}
+
+.plan-template-origin{margin:0 0 12px;padding:8px 12px;background:#edf5ee;border-radius:8px;color:#31543f;font-size:12px;line-height:1.45;overflow-wrap:anywhere;}

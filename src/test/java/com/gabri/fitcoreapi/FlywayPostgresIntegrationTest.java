@@ -667,6 +667,115 @@ class FlywayPostgresIntegrationTest {
     @Autowired
     com.gabri.fitcoreapi.workout.service.WorkoutPlanService generatedPlanService;
 
+    private com.fasterxml.jackson.databind.node.ObjectNode confirmedTemplateDraft(
+            com.fasterxml.jackson.databind.ObjectMapper mapper,String code,int order,
+            java.util.Set<com.gabri.fitcoreapi.workout.domain.TemplateCapability> inventory) {
+        var preview=templateCatalog.preview(code,2,inventory);
+        org.junit.jupiter.api.Assertions.assertTrue(preview.readyForGeneration());
+        var choices=new java.util.HashMap<Integer,Integer>();
+        preview.resolution().steps().forEach(step->{if(step.selected()!=null)choices.put(step.order(),step.selected().optionOrder());});
+        var selection=new com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService.Selection(code,2,inventory,choices);
+        var day=templateGenerator.materializeDay(selection,order).day();
+        var node=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.valueToTree(
+                com.gabri.fitcoreapi.workout.dto.WorkoutDayResponse.from(day));
+        node.put("preservesTemplateMetadata",true);
+        var source=node.putObject("templateImport");
+        source.put("code",code);source.put("version",2);source.put("customized",false);
+        var caps=source.putArray("inventory");inventory.stream().sorted().forEach(c->caps.add(c.name()));
+        var prefs=source.putArray("preferences");choices.entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                .forEach(e->{var row=prefs.addObject();row.put("stepOrder",e.getKey());row.put("optionOrder",e.getValue());});
+        return node;
+    }
+
+    private com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest importRequest(
+            com.fasterxml.jackson.databind.ObjectMapper mapper,com.fasterxml.jackson.databind.JsonNode node){
+        return mapper.convertValue(node,com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void savesEveryConfirmedTemplateThroughOrdinaryPlanEditorAndRevisesIndependentDays() {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Template editor","template-editor@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.flush();
+        var userId=user.getId();
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,false);
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var requests=new java.util.ArrayList<com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest>();
+        int order=1;
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()){
+            String code="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            requests.add(importRequest(mapper,confirmedTemplateDraft(mapper,code,order++,all)));
+        }
+        var date=java.time.LocalDate.of(2026,12,6);
+        var created=generatedPlanService.createWorkoutPlan(userId,"Template collection",null,date,requests);
+        templateEntityManager.flush();
+        Long planId=created.getId();
+        templateEntityManager.clear();
+        var detail=generatedPlanService.getWorkoutPlanDetail(userId,planId);
+        assertEquals(13,detail.days().size());
+        assertEquals(13L,detail.days().stream().filter(d->d.sourceTemplateVersion()==2).count());
+        var conditioning=detail.days().stream().filter(d->d.dayType().name().equals("CONDITIONING")).findFirst().orElseThrow();
+        assertEquals(8L,conditioning.plannedExerciseSets());
+        assertEquals(2,conditioning.circuits().getFirst().rounds());
+        var mixed=detail.days().stream().filter(d->d.dayType().name().equals("MIXED")).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(1,5,6),mixed.cardioBlocks().stream().map(c->c.blockOrder()).toList());
+        var next=new java.util.ArrayList<com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest>();
+        for(var d:detail.days()){
+            var node=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.valueToTree(d);
+            node.put("sourceDayId",d.id());node.put("preservesTemplateMetadata",true);
+            next.add(importRequest(mapper,node));
+        }
+        var customized=confirmedTemplateDraft(mapper,"fitcore-beginner-mobility",14,all);
+        customized.put("name","Movilidad personalizada");
+        ((com.fasterxml.jackson.databind.node.ObjectNode)customized.get("templateImport")).put("customized",true);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)customized.get("exercises").get(0)).put("sets",2);
+        next.add(importRequest(mapper,customized));
+        var revised=generatedPlanService.reviseWorkoutPlan(userId,planId,"Edited collection",null,date.plusDays(1),next);
+        templateEntityManager.flush();
+        assertEquals(14,revised.getWorkoutDays().size());
+        var newDay=revised.getWorkoutDays().stream().filter(d->d.getDayOrder()==14).findFirst().orElseThrow();
+        assertEquals("Movilidad personalizada",newDay.getName());
+        assertEquals("fitcore-beginner-mobility",newDay.getSourceTemplateCode());
+        assertEquals(2,newDay.getWorkoutExercises().getFirst().getSets());
+        assertEquals(1,templateRepository.findByCodeAndVersion("fitcore-beginner-mobility",2).orElseThrow()
+                .getPrimaryExercises().getFirst().getPrescription().getSets());
+        org.junit.jupiter.api.Assertions.assertFalse(generatedPlanService.getWorkoutPlanById(userId,planId).isActive());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void rejectsUnconfirmedTemplateChangesAndStaleCreationWithoutReplacingActivePlan(){
+        var user=new com.gabri.fitcoreapi.user.domain.User("Template guard","template-editor-guard@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.flush();
+        var userId=user.getId();
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,false);
+        var date=java.time.LocalDate.of(2026,12,6);
+        var inventory=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var confirmed=confirmedTemplateDraft(mapper,"fitcore-beginner-conditioning",1,inventory);
+        var altered=confirmed.deepCopy();
+        altered.put("name","Unexpected change");
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.createWorkoutPlan(userId,"Invalid",null,date,java.util.List.of(importRequest(mapper,altered))));
+        var omitted=confirmed.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ArrayNode)omitted.get("templateImport").get("preferences")).remove(0);
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.createWorkoutPlan(userId,"Invalid",null,date,java.util.List.of(importRequest(mapper,omitted))));
+        var unavailable=confirmed.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ArrayNode)unavailable.get("templateImport").get("inventory")).removeAll();
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.createWorkoutPlan(userId,"Invalid",null,date,java.util.List.of(importRequest(mapper,unavailable))));
+        var created=generatedPlanService.createWorkoutPlan(userId,"Original",null,date,java.util.List.of(importRequest(mapper,confirmed)));
+        templateEntityManager.flush();
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.createWorkoutPlan(userId,"Stale new plan",null,date,java.util.List.of(importRequest(mapper,confirmed))));
+        assertEquals(created.getId(),generatedPlanService.getActiveWorkoutPlan(userId).getId());
+        org.junit.jupiter.api.Assertions.assertTrue(created.isActive());
+    }
+
+
     @Test
     @org.springframework.transaction.annotation.Transactional
     void materializesEveryCurrentTemplateWithIndependentPrescriptionsAndOrigin() {

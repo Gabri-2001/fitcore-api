@@ -47,6 +47,10 @@ public class CreateWorkoutDayRequest {
     public Long getSourceDayId(){return sourceDayId;}
     public boolean preservesTemplateMetadata(){return Boolean.TRUE.equals(preservesTemplateMetadata);}
 
+    @Valid
+    private TemplateImportRequest templateImport;
+    public TemplateImportRequest getTemplateImport(){return templateImport;}
+
     public CreateWorkoutDayRequest() {
     }
 

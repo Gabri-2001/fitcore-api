@@ -92,8 +92,10 @@ public class TemplateCatalogService {
     }
 
     /** Only the explicitly selected V51 library is exposed, not arbitrary future or test definitions. */
+    public static boolean supportsSelection(String code,int version){return code!=null&&CODES.contains(code)&&version==CATALOG_VERSION;}
+
     private WorkoutDayTemplate load(String code,int version){
-        if(code==null||!CODES.contains(code)||version!=CATALOG_VERSION)
+        if(!supportsSelection(code,version))
             throw new ResourceNotFoundException("Template version not available in selector");
         return repository.findByCodeAndVersion(code,version).filter(TemplateCatalogService::exposed)
             .orElseThrow(()->new ResourceNotFoundException("Template version not available in selector"));

@@ -475,9 +475,11 @@ function variantName(code) {
 function addPlanDay(source = null) {
     syncPlanEditor();
     state.planDays.push(source ? {
-        id: source.id, sourceDayId:source.sourceDayId??source.id??null, sourceTemplateCode:source.sourceTemplateCode??null, sourceTemplateVersion:source.sourceTemplateVersion??null, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, circuits:FitCorePlanCircuits.copy(source.circuits), cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,executionInstructions:x.executionInstructions??null,requirementNotes:x.requirementNotes??null,...FitCorePlanTargets.extensions(x)}))
+        id: source.id, sourceDayId:source.sourceDayId??source.id??null, sourceTemplateCode:source.sourceTemplateCode??null, sourceTemplateVersion:source.sourceTemplateVersion??null, templateImport:source.templateImport?JSON.parse(JSON.stringify(source.templateImport)):null, templateBaseline:source.templateBaseline??null, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, circuits:FitCorePlanCircuits.copy(source.circuits), cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,executionInstructions:x.executionInstructions??null,requirementNotes:x.requirementNotes??null,...FitCorePlanTargets.extensions(x)}))
     } : {name:'Nueva sesión', dayType:'FULL_BODY', dayTypeManual:false, exercises:[],cardioBlocks:[],circuits:[]});
     state.selectedPlanDayIndex = state.planDays.length - 1;
+    const added=state.planDays[state.selectedPlanDayIndex];
+    if(added.templateImport&&!added.templateBaseline)added.templateBaseline=JSON.stringify(planDayContent(added));
     renderPlanMode();
 }
 
@@ -763,7 +765,7 @@ function refreshPlanSessionSummary() {
 
 function renderPlanDays() {
     const container=$('plan-days');
-    $('plan-save').disabled=false;
+    $('plan-save').disabled=templatePlanSaveBusy;
     $('plan-configure').disabled=false;
     $('plan-week-muscles').disabled=false;
     $('plan-day-tabs').closest('.plan-days-panel').hidden=false;
@@ -806,6 +808,7 @@ function renderPlanDays() {
                         </button>
                     </div>
                 </header>
+                ${day.sourceTemplateCode?`<p class="plan-template-origin">Procedente de plantilla · versión ${escapeHtml(String(day.sourceTemplateVersion))}${day.templateImport?' · Borrador sin guardar':''}. Los cambios manuales son independientes de la validación del equipamiento.</p>`:''}
                 ${sections.exercise?`<div class="plan-exercise-table">
                     <div class="plan-exercise-columns" aria-hidden="true">
                         <span>Ejercicio</span><span>Series</span>
@@ -1943,6 +1946,8 @@ function duplicateSelectedPlanDay(index=state.selectedPlanDayIndex) {
         sourceDayId:day.sourceDayId??day.id??null,
         sourceTemplateCode:day.sourceTemplateCode??null,
         sourceTemplateVersion:day.sourceTemplateVersion??null,
+        templateImport:day.templateImport?JSON.parse(JSON.stringify(day.templateImport)):null,
+        templateBaseline:day.templateBaseline??null,
         dayType: day.dayType,
         dayTypeManual: day.dayTypeManual ?? true,
         cardioBlocks:FitCorePlanCardio.copyBlocks(day.cardioBlocks), circuits:FitCorePlanCircuits.copy(day.circuits),
@@ -2010,13 +2015,27 @@ async function deleteSelectedPlanDay(index=state.selectedPlanDayIndex){
 }
 
 
+function planDayContent(day){
+    return {name:day.name,dayType:day.dayType,dayTypeManual:day.dayTypeManual!==false,
+        circuits:FitCorePlanCircuits.copy(day.circuits),
+        ...FitCorePlanCardio.serialize(day,e=>({exerciseVariantCode:e.exerciseVariantCode,sets:e.sets,reps:e.reps,
+            targetDurationSeconds:e.targetDurationSeconds,targetDistanceMeters:e.targetDistanceMeters,
+            restSeconds:e.restSeconds,executionInstructions:e.executionInstructions??null,requirementNotes:e.requirementNotes??null,
+            ...FitCorePlanTargets.extensions(e)}))};
+}
 function planPayload() {
     syncPlanEditor();
-    return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di) => ({sourceDayId:day.sourceDayId??day.id??null,preservesTemplateMetadata:true,name:day.name, dayOrder:di+1, dayType:day.dayType, dayTypeManual:day.dayTypeManual !== false, circuits:FitCorePlanCircuits.copy(day.circuits), ...FitCorePlanCardio.serialize(day,e=>({exerciseVariantCode:e.exerciseVariantCode,sets:e.sets,reps:e.reps,targetDurationSeconds:e.targetDurationSeconds,targetDistanceMeters:e.targetDistanceMeters,restSeconds:e.restSeconds,executionInstructions:e.executionInstructions??null,requirementNotes:e.requirementNotes??null,...FitCorePlanTargets.extensions(e)}))}))};
+    return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di)=>{
+        const content=planDayContent(day);
+        return {sourceDayId:day.sourceDayId??day.id??null,preservesTemplateMetadata:true,dayOrder:di+1,...content,
+            ...(day.templateImport?{templateImport:{...day.templateImport,customized:JSON.stringify(content)!==day.templateBaseline}}:{})};
+    })};
 }
 
+let templatePlanSaveBusy=false;
 async function savePlan() {
-    if (!requireAuth()) return;
+    if (!requireAuth()||templatePlanSaveBusy) return;
+    const owner=state.auth.userId,activeId=state.activePlan?.id??null;
     syncPlanEditor();
     if(state.planDays.some(day=>!FitCorePlanCircuits.valid(day)))return toast('Revisa la estructura de los circuitos.',true);
     const invalidDuration=document.querySelector('.plan-day-editor [data-exercise-durationSeconds]:invalid');
@@ -2025,6 +2044,7 @@ async function savePlan() {
         return toast('Introduce una duración válida (HH:MM:SS) antes de guardar.',true);
     }
     await Promise.all(state.planDays.map((day,index)=>refreshPlanDayClassification(index,false)));
+    if(state.auth?.userId!==owner||(state.activePlan?.id??null)!==activeId||templatePlanSaveBusy)return;
     const payload = planPayload();
     if(state.planDays.some(day=>!FitCorePlanCircuits.valid(day)))return toast('Revisa la estructura de los circuitos.',true);
     if(payload.days.some(d=>d.cardioBlocks.some(b=>!FitCorePlanCardio.valid(b))||(d.dayType==='REST'&&d.cardioBlocks.length)))return toast('Revisa los bloques de cardio y los días de descanso.',true);
@@ -2033,13 +2053,24 @@ async function savePlan() {
     if (!payload.name || !payload.days.length || payload.days.some(d => !d.name || d.exercises.some(e => !e.exerciseVariantCode || e.sets < 1 ||
                 (exerciseDefaultUnit(e.exerciseVariantCode)==='SECONDS'
                     ? !(e.targetDurationSeconds>=1) : !(e.reps>=1))))) return toast('Completa el nombre, los días y todos los ejercicios.', true);
+    templatePlanSaveBusy=true;
+    $('plan-save').disabled=true;
     try {
+        const imported=payload.days.filter(d=>d.templateImport);
+        if(imported.length){
+            const message=(activeId!=null?'Se creará una nueva versión de tu plan activo. ':'Se guardará tu primer plan. ')+
+                (imported.some(d=>d.templateImport.customized)?'Los cambios manuales del borrador no están validados por el selector de equipamiento. ':'')+
+                'Las plantillas originales no se modificarán. ¿Guardar?';
+            if(!await confirmAction('Guardar plan con plantillas',message))return;
+        }
+        if(state.auth?.userId!==owner||(state.activePlan?.id??null)!==activeId)return;
         const body = state.activePlan ? {...payload, effectiveDate:$('plan-date').value} : {...payload, startDate:$('plan-date').value};
         const path = state.activePlan ? `/api/users/${state.auth.userId}/workout-plans/${state.activePlan.id}` : `/api/users/${state.auth.userId}/workout-plans`;
         const result = await api(path, {method:state.activePlan?'PUT':'POST', body:JSON.stringify(body)});
         toast(state.activePlan ? 'Nueva revisión del plan creada.' : 'Plan creado correctamente.');
-        state.activePlan = result; await loadActivePlan();
+        if(state.auth?.userId===owner){state.activePlan = result; await loadActivePlan();}
     } catch (error) { toast(error.message, true); }
+    finally{templatePlanSaveBusy=false;$('plan-save').disabled=false;}
 }
 
 async function loadActivePlan(silent = false) {
@@ -2089,7 +2120,7 @@ async function loadActivePlan(silent = false) {
         if (!silent) toast('Plan activo cargado.');
         return true;
     } catch (error) {
-        if (error.status === 404) { state.activePlan = null; state.planDays = []; addPlanDay(); renderPlanMode(); fillSessionDays(); $('metric-plan').textContent = 'Ninguno'; if (!silent) toast('Aún no existe un plan activo.'); }
+        if (error.status === 404) { state.activePlan = null; state.planDays = []; addPlanDay(); state.planDays[0].initialPlaceholder=true; renderPlanMode(); fillSessionDays(); $('metric-plan').textContent = 'Ninguno'; if (!silent) toast('Aún no existe un plan activo.'); }
         else if (!silent) toast(error.message, true);
         return false;
     }

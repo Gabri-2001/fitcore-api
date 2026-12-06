@@ -39,6 +39,8 @@ class WorkoutPlanServiceTest {
     @Mock private WorkoutDayRepository workoutDayRepository;
     @Mock private WorkoutExerciseRepository workoutExerciseRepository;
 
+    @Mock private TemplatePlanGenerationService templateGenerator;
+
     @InjectMocks
     private WorkoutPlanService workoutPlanService;
 
@@ -46,7 +48,7 @@ class WorkoutPlanServiceTest {
     void shouldCreateFirstWorkoutPlanWithVersionOne() {
         User user = new User("Gabriel", "gabriel@test.com", 24, null, null);
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.empty());
         when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -81,7 +83,7 @@ class WorkoutPlanServiceTest {
 
         LocalDate newStartDate = LocalDate.of(2026, 5, 1);
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.of(previous));
         when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -116,7 +118,7 @@ class WorkoutPlanServiceTest {
         day.addWorkoutExercise(first);
         day.addWorkoutExercise(second);
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByIdAndUser(20L, user)).thenReturn(Optional.of(plan));
         when(workoutDayRepository.findByIdAndWorkoutPlanIdAndWorkoutPlanUserId(30L, 20L, 1L))
                 .thenReturn(Optional.of(day));
@@ -151,7 +153,7 @@ class WorkoutPlanServiceTest {
         when(variant.getExercise()).thenReturn(base);
         when(base.getDefaultUnit()).thenReturn("REPETITIONS");
         when(exerciseVariantRepository.findByCodeAndActiveTrue("press")).thenReturn(Optional.of(variant));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.empty());
         when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(i -> i.getArgument(0));
         var request = new com.fasterxml.jackson.databind.ObjectMapper().readValue("""
@@ -217,7 +219,7 @@ class WorkoutPlanServiceTest {
     @Test
     void cardioPlanCreationAndDuplicationPreserveOrderedBlocks() throws Exception {
         User user = new User("Test", "cardio@test.com", 24, null, null);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.empty());
         when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(i -> i.getArgument(0));
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -260,7 +262,7 @@ class WorkoutPlanServiceTest {
         when(variant.getExercise()).thenReturn(base);
         when(base.getDefaultUnit()).thenReturn("REPETITIONS");
         when(exerciseVariantRepository.findByCodeAndActiveTrue("press")).thenReturn(Optional.of(variant));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByUserAndActiveTrue(user)).thenReturn(Optional.empty());
         when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(i->i.getArgument(0));
         var first=workoutPlanService.createWorkoutPlan(1L,"Plan",null,LocalDate.of(2026,12,1),java.util.List.of(circuitDay("3")));
@@ -290,7 +292,7 @@ class WorkoutPlanServiceTest {
         when(variant.getExercise()).thenReturn(base);
         when(base.getDefaultUnit()).thenReturn("REPETITIONS");
         when(exerciseVariantRepository.findByCodeAndActiveTrue("press")).thenReturn(Optional.of(variant));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         var plan=new WorkoutPlan(UUID.randomUUID(),"Plan",null,1,true,LocalDate.of(2026,12,1),null);
         plan.setUser(user);
         var day=new WorkoutDay("Circuit",1,WorkoutDayType.MIXED);
@@ -323,7 +325,7 @@ class WorkoutPlanServiceTest {
         day.recordTemplateOrigin("fitcore-beginner-rest",2);
         ReflectionTestUtils.setField(day,"id",40L);
         plan.addWorkoutDay(day);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findForTemplatePlanUpdate(1L)).thenReturn(Optional.of(user));
         when(workoutPlanRepository.findByIdAndUser(42L,user)).thenReturn(Optional.of(plan));
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
         var legacy=mapper.readValue("""
