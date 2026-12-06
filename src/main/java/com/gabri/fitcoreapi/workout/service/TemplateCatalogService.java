@@ -52,7 +52,11 @@ public class TemplateCatalogService {
     }
 
     public Detail detail(String code,int version){
-        var t=load(code,version);
+        return describe(load(code,version));
+    }
+
+    /** Neutral projection for an already authorized exact daily definition, including weekly-only days. */
+    static Detail describe(WorkoutDayTemplate t){
         var issues=definitionIssues(t);
         if(issues.stream().anyMatch(i->i.severity()==TemplateValidationService.Severity.ERROR))
             throw new BusinessRuleException("Template definition is not valid for preview");

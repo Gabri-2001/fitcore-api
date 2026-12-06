@@ -29,6 +29,7 @@ class FlywayPostgresIntegrationTest {
         registry.add("spring.datasource.password", postgres::getPassword);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("app.fitcore.weekly.internal-preview-enabled", () -> "true");
         registry.add("app.security.jwt.secret", () -> TEST_JWT_SECRET);
     }
 
@@ -2299,5 +2300,110 @@ class FlywayPostgresIntegrationTest {
         System.out.println("WEEK_GROUPS "+suffix+" v"+version+" "+groups);
         System.out.println("WEEK_MUSCLES "+suffix+" v"+version+" "+muscles);
         System.out.println("WEEK_FREQUENCY "+suffix+" v"+version+" "+frequency);
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.WeeklyProgramCatalogService weeklyCatalog;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly=true)
+    void weeklyCatalogRequiresExplicitLocalOptInAndPreservesExactVersions() {
+        var local=new org.springframework.mock.env.MockEnvironment();
+        local.setActiveProfiles("local");
+        var prod=new org.springframework.mock.env.MockEnvironment();
+        prod.setActiveProfiles("local","prod");
+        for(var closed:java.util.List.of(
+                new com.gabri.fitcoreapi.workout.service.WeeklyProgramCatalogService(weekTemplateRepository,weeklyValidator,false,local),
+                new com.gabri.fitcoreapi.workout.service.WeeklyProgramCatalogService(weekTemplateRepository,weeklyValidator,true,prod))) {
+            assertEquals(0,closed.list(null,null,null,null,null).size());
+            org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                    ()->closed.detail("fitcore-beginner-week-full-body-2",1));
+        }
+        var open=new com.gabri.fitcoreapi.workout.service.WeeklyProgramCatalogService(weekTemplateRepository,weeklyValidator,true,local);
+        assertEquals(10,open.list(null,null,null,null,null).size());
+        assertEquals(6,open.list(null,null,null,1,null).size());
+        assertEquals(4,open.list(null,null,null,2,null).size());
+        var v1=open.detail("fitcore-beginner-week-full-body-2",1);
+        var v2=open.detail("fitcore-beginner-week-full-body-2",2);
+        assertEquals(6,v1.days().getFirst().definition().steps().size());
+        assertEquals(9,v2.days().getFirst().definition().steps().size());
+        assertEquals("fitcore-weekly-full-body-coverage",v2.program().days().getFirst().code());
+        org.junit.jupiter.api.Assertions.assertTrue(v2.program().developmentPreview());
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                ()->open.detail("fitcore-beginner-week-conditioning",2));
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                ()->templateCatalog.detail("fitcore-weekly-full-body-coverage",1));
+        assertEquals(2,open.list(null,null,java.util.Set.of(1,4),null,null).size());
+        assertEquals(0,open.list(null,null,java.util.Set.of(),null,null).size());
+        assertEquals(1,open.list(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.ProgramGoal.MOBILITY,null,null,null,"MOVILIDAD").size());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void weeklyRoutesAuthenticateAndPreviewWithoutWritingPlans() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Weekly viewer","viewer-weekly@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other weekly","other-weekly@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);
+        templateEntityManager.persist(new com.gabri.fitcoreapi.auth.domain.UserCredential(user,"test-hash",
+                com.gabri.fitcoreapi.auth.domain.UserRole.USER));
+        templateEntityManager.flush();
+        var bearer="Bearer "+templateJwt.generateToken(org.springframework.security.core.userdetails.User.withUsername(user.getEmail())
+                .password("test-hash").roles("USER").build());
+        var base="/api/users/"+user.getId()+"/workout-week-templates";
+        var foreign="/api/users/"+other.getId()+"/workout-week-templates";
+        long before=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        long daysBefore=jdbcTemplate.queryForObject("select count(*) from workout_days",Long.class);
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(foreign).header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base).header("Authorization",bearer)
+                .param("availableDays","1,4"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.length()").value(2))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].version").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[1].version").value(2));
+        String detail=base+"/fitcore-beginner-week-full-body-2/versions/2";
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(detail).header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.program.reviewStatus").value("UNDER_REVIEW"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.days[0].definition.steps.length()").value(9))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.days[0].definition.steps[0].options[0].status").doesNotExist());
+        String preview=base+"/fitcore-beginner-week-conditioning/versions/1/preview";
+        String inventory="{\"inventory\":[\"FLOOR_SPACE\",\"STANDING_SPACE\",\"SAFE_WALKING_SURFACE\"]}";
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(preview)
+                .header("Authorization",bearer).contentType("application/json").content(inventory))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.technicalReady").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.approvedForPublication").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.previewOnly").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.analysis.weekly.circuitStationSets").value(16))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.duration.complete").value(true));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(preview)
+                .header("Authorization",bearer).contentType("application/json").content("""
+                    {"inventory":["FLOOR_SPACE","STANDING_SPACE"],"availableDays":[1,5],"sessionBudgets":[{"dayIndex":1,"maxMinutes":1}]}
+                    """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.technicalReady").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.duration.complete").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.analysis.recovery.excludedDays[0]").value(3));
+        for(String body:java.util.List.of("{}","{bad","{\"inventory\":[\"UNKNOWN\"]}","{\"inventory\":[\"FLOOR_SPACE\",\"FLOOR_SPACE\"]}",
+                "{\"inventory\":[],\"availableDays\":[1,1]}","{\"inventory\":[],\"availableDays\":[8]}",
+                "{\"inventory\":[],\"sessionBudgets\":[{\"dayIndex\":1,\"maxMinutes\":0}]}",
+                "{\"inventory\":[],\"preferences\":[{\"dayIndex\":2,\"stepOrder\":1,\"optionOrder\":1}]}",
+                "{\"inventory\":[],\"preferences\":[{\"dayIndex\":1,\"stepOrder\":1,\"optionOrder\":1},{\"dayIndex\":1,\"stepOrder\":1,\"optionOrder\":2}]}")) {
+            templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(preview)
+                    .header("Authorization",bearer).contentType("application/json").content(body))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        }
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(foreign+"/fitcore-beginner-week-conditioning/versions/1/preview")
+                .header("Authorization",bearer).contentType("application/json").content(inventory))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base+"/fitcore-beginner-week-conditioning/versions/2")
+                .header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+        assertEquals(daysBefore,jdbcTemplate.queryForObject("select count(*) from workout_days",Long.class));
     }
 }
