@@ -2134,4 +2134,41 @@ class FlywayPostgresIntegrationTest {
         org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
                 ()->weeklyAnalysis.analyze(code,1,all,java.util.Map.of(8,java.util.Map.of(1,1))));
     }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void weeklyRecoveryUsesSelectedOccurrencesAndRealCatalogueExposure() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var r=weeklyAnalysis.analyze("fitcore-beginner-week-full-body-3",1,all).analysis().recovery();
+        assertEquals(3,r.resistanceDays());
+        assertEquals(3,r.conventionalResistanceDays());
+        assertEquals(0,r.circuitDays());
+        org.junit.jupiter.api.Assertions.assertTrue(r.selectionComplete());
+        org.junit.jupiter.api.Assertions.assertFalse(r.muscleGroups().isEmpty());
+        for(var f:r.muscleGroups()) if(!f.substantiveDays().isEmpty()) {
+            assertEquals(java.util.List.of(1,3,5),f.substantiveDays(),f.code());
+            assertEquals(java.util.List.of(2,2,3),f.observedGaps().stream().map(g->g.calendarDayGap()).toList(),f.code());
+            assertEquals(3,f.exposures().size(),f.code());
+            for(var e:f.exposures()) if(e.substantive()) {
+                assertEquals(3,e.lowestPlannedRir(),f.code());
+                assertEquals(0,e.exposureSetsWithoutRir(),f.code());
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(r.overlaps().isEmpty());
+        var hybrid=weeklyAnalysis.analyze("fitcore-beginner-week-strength-endurance",1,all).analysis().recovery();
+        assertEquals(2,hybrid.resistanceDays());
+        assertEquals(2,hybrid.cardioDays());
+        org.junit.jupiter.api.Assertions.assertFalse(hybrid.cardioOverlaps().isEmpty());
+        org.junit.jupiter.api.Assertions.assertTrue(hybrid.cardioOverlaps().stream().allMatch(o->o.reviewSuggested()));
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var partial=weeklyAnalysis.analyze("fitcore-beginner-week-conditioning",1,home).analysis().recovery();
+        assertEquals(3,partial.scheduledActiveDays());
+        assertEquals(2,partial.includedActiveDays());
+        assertEquals(2,partial.circuitDays());
+        assertEquals(java.util.List.of(3),partial.excludedDays());
+        org.junit.jupiter.api.Assertions.assertFalse(partial.selectionComplete());
+        org.junit.jupiter.api.Assertions.assertFalse(partial.noDetectedMissingMuscleMappings());
+        org.junit.jupiter.api.Assertions.assertTrue(partial.cardioOverlaps().isEmpty());
+    }
 }

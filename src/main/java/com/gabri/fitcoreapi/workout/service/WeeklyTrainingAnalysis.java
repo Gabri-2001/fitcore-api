@@ -34,7 +34,13 @@ public final class WeeklyTrainingAnalysis {
     public record ExerciseDose(int stepOrder, String variantCode, ExerciseCategory category,
             ContractionType contraction, int sets, TrainingPrescription.Unit unit,
             int targetMin, int targetMax, TrainingPrescription.CountingMode countingMode,
-            boolean circuitStation, List<Activation> activations) {
+            boolean circuitStation, List<Activation> activations, Integer rirMin, Integer rirMax) {
+        public ExerciseDose(int stepOrder, String variantCode, ExerciseCategory category,
+                ContractionType contraction, int sets, TrainingPrescription.Unit unit,
+                int targetMin, int targetMax, TrainingPrescription.CountingMode countingMode,
+                boolean circuitStation, List<Activation> activations) {
+            this(stepOrder,variantCode,category,contraction,sets,unit,targetMin,targetMax,countingMode,circuitStation,activations,null,null);
+        }
         public ExerciseDose {
             if (stepOrder < 1 || variantCode == null || variantCode.isBlank() || sets < 1
                     || targetMin < 1 || targetMax < targetMin)
@@ -43,6 +49,9 @@ public final class WeeklyTrainingAnalysis {
             Objects.requireNonNull(unit);
             Objects.requireNonNull(countingMode);
             activations = List.copyOf(activations);
+            if ((rirMin==null)!=(rirMax==null) || (rirMin!=null && (unit!=TrainingPrescription.Unit.REPETITIONS
+                    || rirMin<0 || rirMax>10 || rirMax<rirMin)))
+                throw new IllegalArgumentException("Invalid planned RIR range");
         }
         boolean resistance() { return category == ExerciseCategory.STRENGTH || category == ExerciseCategory.CORE; }
         long target(boolean max) {
@@ -99,7 +108,7 @@ public final class WeeklyTrainingAnalysis {
             List<Integer> mappingVersions) {}
     public record DayResult(int dayIndex, WorkoutDayType dayType, boolean included, Summary summary) {}
     public record Report(String policyVersion, double secondaryWeight, int scheduledActiveDays, int includedActiveDays,
-                         Summary weekly, List<DayResult> days) {}
+                         Summary weekly, List<DayResult> days, WeeklyRecoveryAnalysis.Report recovery) {}
 
     public static Report analyze(List<DayInput> input) {
         var days = List.copyOf(input).stream().sorted(Comparator.comparingInt(DayInput::dayIndex)).toList();
@@ -110,7 +119,7 @@ public final class WeeklyTrainingAnalysis {
         return new Report(POLICY_VERSION,SECONDARY_WEIGHT,
                 (int)days.stream().filter(d->d.dayType()!=WorkoutDayType.REST).count(),
                 (int)days.stream().filter(d->d.included()&&d.dayType()!=WorkoutDayType.REST).count(),
-                summarize(days),results);
+                summarize(days),results,WeeklyRecoveryAnalysis.analyze(days,results));
     }
 
     private record CardioKey(CardioPrescription.Modality modality, CardioPrescription.Phase phase,

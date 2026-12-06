@@ -94,7 +94,7 @@ public class WeeklyTemplateAnalysisService {
                 var p=s.option().getPrescription();
                 return new WeeklyTrainingAnalysis.ExerciseDose(s.order(),v.getCode(),v.getExercise().getExerciseCategory(),
                         v.getContractionType(),s.effectiveSets(),p.getUnit(),p.getTargetMin(),p.getTargetMax(),p.getCountingMode(),
-                        s.circuit(),byVariant.getOrDefault(v.getId(),List.of()));
+                        s.circuit(),byVariant.getOrDefault(v.getId(),List.of()),p.getTargetRirMin(),p.getTargetRirMax());
             }).toList();
             input.add(new WeeklyTrainingAnalysis.DayInput(day.index(),day.type(),day.included(),exercises,day.cardio()));
         }
