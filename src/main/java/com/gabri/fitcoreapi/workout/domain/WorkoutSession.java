@@ -11,6 +11,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -68,6 +69,10 @@ public class WorkoutSession extends BaseEntity {
     @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<WorkoutSessionExercise> sessionExercises = new ArrayList<>();
 
+    @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("blockOrder ASC")
+    private List<WorkoutSessionCardioBlock> cardioBlocks = new ArrayList<>();
+
     protected WorkoutSession() {
     }
 
@@ -99,6 +104,22 @@ public class WorkoutSession extends BaseEntity {
     public void addSessionExercise(WorkoutSessionExercise sessionExercise) {
         sessionExercises.add(sessionExercise);
         sessionExercise.setWorkoutSession(this);
+    }
+
+    /** Snapshot only: importing a plan must never populate measured results. */
+    public WorkoutSessionCardioBlock addCardioBlock(WorkoutDayCardioBlock planned) {
+        requireInProgress();
+        var block = WorkoutSessionCardioBlock.snapshot(this, planned);
+        if (cardioBlocks.stream().anyMatch(existing -> existing.getBlockOrder() == block.getBlockOrder()))
+            throw new IllegalArgumentException("Duplicate session cardio order");
+        cardioBlocks.add(block);
+        return block;
+    }
+
+    public List<WorkoutSessionCardioBlock> getCardioBlocks() {
+        return cardioBlocks.stream()
+                .sorted(java.util.Comparator.comparingInt(WorkoutSessionCardioBlock::getBlockOrder))
+                .toList();
     }
 
     public User getUser() {
@@ -182,6 +203,8 @@ public class WorkoutSession extends BaseEntity {
         if (durationMinutes == null || durationMinutes < 1) {
             throw new IllegalStateException("A completed workout session requires a positive duration");
         }
+        if (cardioBlocks.stream().anyMatch(b -> b.getStatus() == WorkoutSessionCardioBlock.Status.PENDING))
+            throw new IllegalStateException("Resolve pending cardio blocks before completing the session");
         this.status = WorkoutSessionStatus.COMPLETED;
         this.completedAt = completionTime;
     }

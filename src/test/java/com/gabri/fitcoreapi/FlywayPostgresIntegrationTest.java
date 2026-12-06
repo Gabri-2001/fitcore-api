@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(43, version);
+        assertEquals(44, version);
     }
 
     @Autowired
@@ -238,6 +238,44 @@ class FlywayPostgresIntegrationTest {
         var dto=com.gabri.fitcoreapi.workout.dto.WorkoutDayResponse.from(mixed);
         assertEquals(900,dto.cardioBlocks().getLast().durationMaxSeconds());
         org.junit.jupiter.api.Assertions.assertNull(dto.cardioBlocks().getLast().targetDistanceMeters());
+        assertEquals(activitiesBefore,jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsSessionCardioSnapshotsAndOptionalResultsWithoutEnduranceWrites() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Session cardio test","v44-cardio@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var session = new com.gabri.fitcoreapi.workout.domain.WorkoutSession(
+                java.time.LocalDate.of(2026,12,6),
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(user);
+        var prescription = new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE,600,900,
+                new java.math.BigDecimal("4000.00"));
+        var completed = session.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(3,prescription,"Main"));
+        session.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,prescription,"Pending"));
+        completed.recordResult(null,750,null,null,null,null,null);
+        int activitiesBefore = jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class);
+        templateEntityManager.persist(session);
+        templateEntityManager.flush();
+        var id = session.getId();
+        templateEntityManager.clear();
+        var loaded = templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,id);
+        assertEquals(java.util.List.of(1,3),loaded.getCardioBlocks().stream().map(b -> b.getBlockOrder()).toList());
+        var first = loaded.getCardioBlocks().getFirst();
+        var last = loaded.getCardioBlocks().getLast();
+        assertEquals("PENDING",first.getStatus().name());
+        org.junit.jupiter.api.Assertions.assertNull(first.getActualElapsedSeconds());
+        assertEquals("COMPLETED",last.getStatus().name());
+        assertEquals(750,last.getActualElapsedSeconds());
+        assertEquals(900,last.getPrescription().getDurationMaxSeconds());
+        assertEquals(new java.math.BigDecimal("4000.00"),last.getPrescription().getTargetDistanceMeters());
+        org.junit.jupiter.api.Assertions.assertNull(last.getActualDistanceMeters());
+        org.junit.jupiter.api.Assertions.assertNull(last.getActualMovingSeconds());
         assertEquals(activitiesBefore,jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
     }
 
