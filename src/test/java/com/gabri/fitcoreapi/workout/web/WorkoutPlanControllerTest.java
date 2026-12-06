@@ -141,8 +141,8 @@ class WorkoutPlanControllerTest {
         day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,12,0,2));
         day.addCircuit("A",1,2,3,30,90,"Easy");
         plan.addWorkoutDay(day);
-        when(workoutPlanService.getWorkoutPlanDetail(1L,20L)).thenReturn(
-                com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse.from(plan));
+        var detail=com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse.from(plan);
+        when(workoutPlanService.getWorkoutPlanDetail(1L,20L)).thenReturn(detail);
         mockMvc.perform(get("/api/users/1/workout-plans/20/detail"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[0].circuits[0].rounds").value(3))
