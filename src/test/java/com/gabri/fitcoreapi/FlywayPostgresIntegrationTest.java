@@ -13,6 +13,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @SpringBootTest
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 @Testcontainers(disabledWithoutDocker = true)
 class FlywayPostgresIntegrationTest {
     private static final String TEST_JWT_SECRET =
@@ -536,6 +537,101 @@ class FlywayPostgresIntegrationTest {
 
     @Autowired
     com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService templateGenerator;
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.TemplateCatalogService templateCatalog;
+    @Autowired
+    org.springframework.test.web.servlet.MockMvc templateMvc;
+    @Autowired
+    com.gabri.fitcoreapi.auth.service.JwtService templateJwt;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly=true)
+    void listsOnlyCurrentLibraryAndReturnsOrderedNeutralDetailsAndExplicitInventoryPreview(){
+        var summaries=templateCatalog.list(null,null,null);
+        assertEquals(13,summaries.size());
+        assertEquals("fitcore-beginner-full-body",summaries.getFirst().code());
+        assertEquals(50,summaries.stream().mapToInt(s->s.exerciseCount()).sum());
+        assertEquals(51,summaries.stream().mapToInt(s->s.alternativeCount()).sum());
+        org.junit.jupiter.api.Assertions.assertTrue(summaries.stream().allMatch(s->s.version()==2&&s.reviewStatus().equals("PENDING_PROFESSIONAL_REVIEW")));
+        assertEquals(1,templateCatalog.list(com.gabri.fitcoreapi.workout.domain.WorkoutDayType.CARDIO,null,null).size());
+        assertEquals(0,templateCatalog.list(null,com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.ADVANCED,null).size());
+        assertEquals("fitcore-beginner-pull",templateCatalog.list(null,null,"TIRÓN").getFirst().code());
+        var mixed=templateCatalog.detail("fitcore-beginner-mixed",2);
+        assertEquals(6,mixed.steps().size());
+        assertEquals(java.util.List.of(1,2,3,4,5,6),mixed.steps().stream().map(s->s.order()).toList());
+        assertEquals(1200L,mixed.template().cardioMinSeconds());
+        assertEquals(1500L,mixed.template().cardioMaxSeconds());
+        assertEquals("WALK",mixed.steps().getFirst().cardio().modality());
+        org.junit.jupiter.api.Assertions.assertTrue(mixed.steps().get(1).options().getFirst().required().contains(com.gabri.fitcoreapi.workout.domain.TemplateCapability.SELECTORIZED_LEG_PRESS));
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var preview=templateCatalog.preview("fitcore-beginner-full-body",2,home);
+        org.junit.jupiter.api.Assertions.assertTrue(preview.definitionValid());
+        org.junit.jupiter.api.Assertions.assertFalse(preview.readyForGeneration());
+        assertEquals(java.util.List.of(3,4,5),preview.resolution().blockedOrders());
+        assertEquals("pushUpKneesBodyweight",preview.resolution().steps().get(1).selected().variantCode());
+        assertEquals(5,preview.resolution().steps().get(1).selected().dose().min());
+        var conditioning=templateCatalog.preview("fitcore-beginner-conditioning",2,home);
+        org.junit.jupiter.api.Assertions.assertTrue(conditioning.readyForGeneration());
+        assertEquals(8L,conditioning.template().plannedExerciseSets());
+        assertEquals(2,conditioning.resolution().circuits().getFirst().rounds());
+        org.junit.jupiter.api.Assertions.assertTrue(templateCatalog.preview("fitcore-beginner-rest",2,java.util.Set.of()).readyForGeneration());
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                ()->templateCatalog.detail("fitcore-beginner-full-body",1));
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                ()->templateCatalog.detail("test-push",1));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void templateRoutesRequireOwnAccountAndNeverWritePlans() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Template viewer","viewer-template@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other viewer","viewer-other@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);
+        templateEntityManager.persist(new com.gabri.fitcoreapi.auth.domain.UserCredential(user,"test-hash",
+                com.gabri.fitcoreapi.auth.domain.UserRole.USER));
+        templateEntityManager.flush();
+        var token=templateJwt.generateToken(org.springframework.security.core.userdetails.User.withUsername(user.getEmail())
+                .password("test-hash").roles("USER").build());
+        var bearer="Bearer "+token;
+        var base="/api/users/"+user.getId()+"/workout-templates";
+        var before=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/users/"+other.getId()+"/workout-templates")
+                .header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base).header("Authorization",bearer)
+                .param("dayType","CONDITIONING"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].plannedExerciseSets").value(8));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base+"/fitcore-beginner-conditioning/versions/2")
+                .header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.steps[0].options[0].required[0]").value("STANDING_SPACE"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.steps[0].options[0].status").doesNotExist());
+        String preview=base+"/fitcore-beginner-conditioning/versions/2/preview";
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(preview)
+                .header("Authorization",bearer).contentType("application/json").content("{\"inventory\":[\"FLOOR_SPACE\",\"STANDING_SPACE\"]}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForGeneration").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.resolution.circuits[0].rounds").value(2));
+        for(String body:java.util.List.of("{}","{\"inventory\":null}","{\"inventory\":[\"UNKNOWN\"]}","{\"inventory\":[\"FLOOR_SPACE\",\"FLOOR_SPACE\"]}","{invalid")){
+            templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(preview)
+                    .header("Authorization",bearer).contentType("application/json").content(body))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        }
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(preview)
+                .header("Authorization",bearer).contentType("application/json").content("{\"inventory\":[]}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForGeneration").value(false));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base+"/fitcore-beginner-conditioning/versions/1")
+                .header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+    }
+
     @Autowired
     com.gabri.fitcoreapi.workout.service.WorkoutPlanService generatedPlanService;
 
