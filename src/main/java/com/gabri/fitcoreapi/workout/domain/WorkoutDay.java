@@ -122,6 +122,19 @@ public class WorkoutDay extends BaseEntity {
         cardioBlocks.add(block);
     }
 
+    @Column(name="week_position",updatable=false)
+    private Integer weekPosition;
+
+    public Integer getWeekPosition(){return weekPosition;}
+    /** Relative position, independent of display order; never inferred from dayOrder. */
+    public void assignWeekPosition(int position){
+        if(getId()!=null||workoutPlan!=null||weekPosition!=null)
+            throw new IllegalStateException("Weekly position must be assigned to a fresh day");
+        if(position<1||position>7||dayType==WorkoutDayType.REST)
+            throw new IllegalArgumentException("Invalid active weekly position");
+        weekPosition=position;
+    }
+
     @Column(name="source_template_code",length=120)
     private String sourceTemplateCode;
     @Column(name="source_template_version")

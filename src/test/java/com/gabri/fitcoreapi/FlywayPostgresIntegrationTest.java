@@ -41,7 +41,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(55, version);
+        assertEquals(56, version);
     }
 
     @Autowired
@@ -2405,5 +2405,96 @@ class FlywayPostgresIntegrationTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
         assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
         assertEquals(daysBefore,jdbcTemplate.queryForObject("select count(*) from workout_days",Long.class));
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.WeeklyPlanDraftService weeklyDrafts;
+
+    private com.gabri.fitcoreapi.workout.service.WeeklyPlanDraftService.Selection confirmedWeek(String code,int version,
+            java.util.Set<com.gabri.fitcoreapi.workout.domain.TemplateCapability> inventory,
+            java.time.LocalDate anchor) {
+        var constraints=com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService.Constraints.unrestricted();
+        var preview=weeklyCatalog.preview(code,version,inventory,java.util.Map.of(),constraints);
+        var prefs=new java.util.TreeMap<Integer,java.util.Map<Integer,Integer>>();
+        for(var d:preview.selections()){
+            var choices=new java.util.TreeMap<Integer,Integer>();
+            for(var step:d.resolution().steps())if(step.selected()!=null)choices.put(step.order(),step.selected().optionOrder());
+            if(!choices.isEmpty())prefs.put(d.dayIndex(),choices);
+        }
+        return new com.gabri.fitcoreapi.workout.service.WeeklyPlanDraftService.Selection(code,version,inventory,prefs,constraints,anchor);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void weeklyDraftRetainsExactPositionsAndIndependentPrescriptionsWithoutWrites() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var date=java.time.LocalDate.of(2026,12,10);
+        long plans=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        long sessions=jdbcTemplate.queryForObject("select count(*) from workout_sessions",Long.class);
+        var selection=confirmedWeek("fitcore-beginner-week-strength-endurance",2,all,date);
+        var draft=weeklyDrafts.materialize(selection);
+        var plan=draft.plan();
+        org.junit.jupiter.api.Assertions.assertNull(plan.getId());
+        org.junit.jupiter.api.Assertions.assertFalse(plan.isActive());
+        assertEquals(2,plan.getSourceWeekTemplateVersion());
+        assertEquals(date,plan.getCycleAnchorDate());
+        assertEquals(java.util.List.of(1,2,4,5),plan.getWorkoutDays().stream().map(d->d.getWeekPosition()).toList());
+        assertEquals(java.util.List.of(1,2,3,4),plan.getWorkoutDays().stream().map(d->d.getDayOrder()).toList());
+        assertEquals(9,plan.getWorkoutDays().getFirst().getWorkoutExercises().size());
+        assertEquals(3,plan.getWorkoutDays().get(1).getCardioBlocks().size());
+        org.junit.jupiter.api.Assertions.assertNotSame(plan.getWorkoutDays().getFirst().getWorkoutExercises().getFirst(),
+                plan.getWorkoutDays().get(2).getWorkoutExercises().getFirst());
+        assertEquals(4,draft.detail().days().get(2).weekPosition());
+        assertEquals(plans,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+        assertEquals(sessions,jdbcTemplate.queryForObject("select count(*) from workout_sessions",Long.class));
+        var incomplete=new com.gabri.fitcoreapi.workout.service.WeeklyPlanDraftService.Selection(
+                selection.code(),selection.version(),all,java.util.Map.of(),selection.constraints(),date);
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->weeklyDrafts.materialize(incomplete));
+        var limited=new com.gabri.fitcoreapi.workout.service.WeeklyPlanDraftService.Selection(
+                selection.code(),selection.version(),java.util.Set.of(),selection.preferences(),selection.constraints(),date);
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->weeklyDrafts.materialize(limited));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void weeklySchedulePersistsAndDuplicatesWithoutChangingOriginalPositions() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var date=java.time.LocalDate.of(2026,12,10);
+        var plan=weeklyDrafts.materialize(confirmedWeek("fitcore-beginner-week-conditioning",1,all,date)).plan();
+        var user=new com.gabri.fitcoreapi.user.domain.User("Weekly schedule","weekly-schedule@test.invalid",25,null,null);
+        templateEntityManager.persist(user);plan.setUser(user);templateEntityManager.persist(plan);templateEntityManager.flush();
+        jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");
+        Long id=plan.getId(),userId=user.getId();templateEntityManager.clear();
+        var original=generatedPlanService.getWorkoutPlanById(userId,id);
+        assertEquals("fitcore-beginner-week-conditioning",original.getSourceWeekTemplateCode());
+        assertEquals(date,original.getCycleAnchorDate());
+        assertEquals(java.util.List.of(1,3,5),original.getWorkoutDays().stream().map(d->d.getWeekPosition()).sorted().toList());
+        var duplicate=generatedPlanService.duplicateWorkoutPlan(userId,id,"Copy",date.plusDays(2));
+        templateEntityManager.flush();
+        assertEquals(date.plusDays(2),duplicate.getCycleAnchorDate());
+        assertEquals(java.util.List.of(1,3,5),duplicate.getWorkoutDays().stream().map(d->d.getWeekPosition()).toList());
+        assertEquals(8L,duplicate.getWorkoutDays().getFirst().getPlannedExerciseSets());
+        assertEquals(1,duplicate.getWorkoutDays().getFirst().getCircuits().size());
+        assertEquals(1,duplicate.getSourceWeekTemplateVersion());
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.reviseWorkoutPlan(userId,duplicate.getId(),"Legacy",null,date.plusDays(3),java.util.List.of()));
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->generatedPlanService.createWorkoutPlan(userId,"Legacy",null,date.plusDays(3),java.util.List.of()));
+        assertEquals(date,original.getCycleAnchorDate());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void databaseRejectsScheduledPlanWithoutPositions() {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Incomplete schedule","incomplete-schedule@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan=new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),"Incomplete",null,1,false,
+                java.time.LocalDate.of(2026,12,10),null);
+        plan.setUser(user);plan.recordWeeklyOrigin("fitcore-beginner-week-conditioning",1,plan.getStartDate());
+        templateEntityManager.persist(plan);templateEntityManager.flush();
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                ()->jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE"));
     }
 }

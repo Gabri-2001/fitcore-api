@@ -62,6 +62,8 @@ public class WorkoutPlanService {
 
         WorkoutPlan previousActivePlan = workoutPlanRepository.findByUserAndActiveTrue(user).orElse(null);
 
+        if(previousActivePlan!=null && previousActivePlan.isWeeklyScheduled())
+            throw new BusinessRuleException("Utiliza un editor compatible con la planificación semanal para sustituir este plan");
         if(previousActivePlan!=null && dayRequests!=null && dayRequests.stream().anyMatch(d->d!=null&&d.getTemplateImport()!=null))
             throw new BusinessRuleException("Ya existe un plan activo. Recarga el plan y crea una revisión explícita.");
         if (previousActivePlan != null) requireExplicitCircuits(previousActivePlan, dayRequests);
@@ -171,6 +173,8 @@ public class WorkoutPlanService {
             throw new BusinessRuleException("The revised plan cannot start before the current plan");
         }
 
+        if(current.isWeeklyScheduled())
+            throw new BusinessRuleException("La revisión de un plan semanal requiere un editor compatible con sus posiciones");
         requireExplicitCircuits(current, dayRequests);
         // Old editors only serialize exercises and would silently remove cardio.
         if (current.getWorkoutDays().stream().anyMatch(day -> !day.getCardioBlocks().isEmpty()) &&
@@ -197,6 +201,11 @@ public class WorkoutPlanService {
         WorkoutPlan duplicate = new WorkoutPlan(UUID.randomUUID(), name, source.getDescription(),
                 1, true, startDate, null);
         duplicate.setUser(source.getUser());
+        // Until schedule-aware revision/import is exposed, preserve positions on explicit duplication.
+        // Shift the cycle anchor by the same offset as the start date.
+        if(source.isWeeklyScheduled())
+            duplicate.recordWeeklyOrigin(source.getSourceWeekTemplateCode(),source.getSourceWeekTemplateVersion(),
+                    source.getCycleAnchorDate().plusDays(java.time.temporal.ChronoUnit.DAYS.between(source.getStartDate(),startDate)));
         copyStructure(source, duplicate);
         return workoutPlanRepository.save(duplicate);
     }
@@ -229,6 +238,7 @@ public class WorkoutPlanService {
                     WorkoutDay day = new WorkoutDay(sourceDay.getName(), sourceDay.getDayOrder(), sourceDay.getDayType());
                     day.setDayTypeManual(sourceDay.isDayTypeManual());
                     day.copyTemplateOrigin(sourceDay);
+                    if(sourceDay.getWeekPosition()!=null)day.assignWeekPosition(sourceDay.getWeekPosition());
                     sourceDay.getWorkoutExercises().stream()
                             .sorted(java.util.Comparator.comparing(WorkoutExercise::getExerciseOrder))
                             .forEach(sourceExercise -> day.addWorkoutExercise(sourceExercise.copyPrescription()));

@@ -45,6 +45,27 @@ public class WorkoutPlan extends BaseEntity {
     @Column(name = "end_date")
     private LocalDate endDate;
 
+    @Column(name="source_week_template_code",length=120,updatable=false)
+    private String sourceWeekTemplateCode;
+    @Column(name="source_week_template_version",updatable=false)
+    private Integer sourceWeekTemplateVersion;
+    @Column(name="cycle_anchor_date",updatable=false)
+    private LocalDate cycleAnchorDate;
+
+    public String getSourceWeekTemplateCode(){return sourceWeekTemplateCode;}
+    public Integer getSourceWeekTemplateVersion(){return sourceWeekTemplateVersion;}
+    public LocalDate getCycleAnchorDate(){return cycleAnchorDate;}
+    public boolean isWeeklyScheduled(){return cycleAnchorDate!=null;}
+
+    /** Historical origin and relative calendar anchor, fixed for this plan version. */
+    public void recordWeeklyOrigin(String code,Integer version,LocalDate anchor){
+        if(getId()!=null||isWeeklyScheduled()||!workoutDays.isEmpty())
+            throw new IllegalStateException("Weekly origin must be assigned before adding days to a new plan");
+        if(code==null||code.isBlank()||code.length()>120||version==null||version<1||anchor==null)
+            throw new IllegalArgumentException("Invalid weekly origin");
+        sourceWeekTemplateCode=code;sourceWeekTemplateVersion=version;cycleAnchorDate=anchor;
+    }
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "previous_plan_id")
     private WorkoutPlan previousPlan;
@@ -82,6 +103,13 @@ public class WorkoutPlan extends BaseEntity {
     }
 
     public void addWorkoutDay(WorkoutDay workoutDay) {
+        java.util.Objects.requireNonNull(workoutDay);
+        Integer position=workoutDay.getWeekPosition();
+        if(isWeeklyScheduled()!=(position!=null))
+            throw new IllegalArgumentException("Weekly positions must match the plan schedule");
+        if(position!=null&&(workoutDay.getDayType()==WorkoutDayType.REST||
+                workoutDays.stream().anyMatch(d->position.equals(d.getWeekPosition()))))
+            throw new IllegalArgumentException("Weekly position must be unique and active");
         workoutDays.add(workoutDay);
         workoutDay.setWorkoutPlan(this);
     }
