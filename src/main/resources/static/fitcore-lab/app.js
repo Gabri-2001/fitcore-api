@@ -7,7 +7,7 @@ const state = {
     catalogPage: 0, catalogTotalPages: 0, catalogRequestId: 0,
     selectedVariant: null, variantConfiguration: {}, activations: [], svg: null,
     activePlan: null, planDays: [], selectedPlanDayIndex: 0, currentSession: null,
-    sessionCardio: [], sessionCardioReady: false, sessionLoading: false, sessionCardioBusy: false, sessionStarting: false, sessionFinishing: false, sessionExercises: [], sessionSets: new Map(), sessionStartedAt: Number(localStorage.getItem(SESSION_STARTED_KEY)) || null,
+    sessionCircuits: [], sessionCircuitBusy:false, sessionCardio: [], sessionCardioReady: false, sessionLoading: false, sessionCardioBusy: false, sessionStarting: false, sessionFinishing: false, sessionExercises: [], sessionSets: new Map(), sessionStartedAt: Number(localStorage.getItem(SESSION_STARTED_KEY)) || null,
     sessionTimer: null, sessionPicker: {exercise:null, configuration:{}}, sessionActivations: new Map(),
     pickerMode: 'session', planPickerDayIndex: null, planPickerAction: 'add',
     planPickerExerciseIndex: null, planPickerExerciseCode: null,
@@ -205,7 +205,7 @@ function setAuth(auth) {
 
 function resetUserData() {
     enduranceLoadId++;enduranceHistory=[];renderEnduranceHistory();$('endurance-refresh').disabled=false;
-    state.activePlan = null; state.planDays = []; state.selectedPlanDayIndex = 0; state.currentSession = null; state.sessionExercises = []; state.sessionSets.clear(); state.sessionCardio=[]; state.sessionCardioReady=false;
+    state.activePlan = null; state.planDays = []; state.selectedPlanDayIndex = 0; state.currentSession = null; state.sessionExercises = []; state.sessionSets.clear(); state.sessionCircuits=[]; state.sessionCardio=[]; state.sessionCardioReady=false;
     renderPlanMode(); renderSession();
 }
 
@@ -2836,8 +2836,8 @@ function updateTrainingPreparation(){
             'Pendiente de ejercicios')+'</strong>'+
         '<small>'+(type?'Clasificación del día seleccionado. Se ajustará según las series registradas.':
             'FitCore clasificará la sesión al registrar ejercicios y series.')+'</small>';
-    if(day?.circuits?.length)$('session-plan-preview').textContent=day.name+' · '+day.circuits.length+' circuitos. Ejecución aún no disponible.';
-    const valid=!(fromPlan&&!day)&&!day?.circuits?.length&&!state.sessionStarting&&state.currentSession?.status!=='IN_PROGRESS';
+    if(day?.circuits?.length)$('session-plan-preview').textContent=day.name+' · '+day.circuits.length+' circuitos · '+day.plannedExerciseSets+' series · '+(day.cardioBlocks||[]).length+' bloques de cardio';
+    const valid=!(fromPlan&&!day)&&!state.sessionStarting&&state.currentSession?.status!=='IN_PROGRESS';
     $('session-start').disabled=!valid;
 }
 
@@ -2898,7 +2898,6 @@ async function startSession() {
     const linkedDay=(state.activePlan?.days||[]).find(day=>day.id===dayId);
     if(fromPlan&&!linkedDay)return toast('Selecciona un día de tu plan antes de iniciar.',true);
     if(fromPlan&&linkedDay.dayType==='REST')return toast('Un día de descanso no se puede iniciar como entrenamiento.',true);
-    if(fromPlan&&linkedDay.circuits?.length)return toast('La ejecución de circuitos aún no está disponible.',true);
     const manual=sessionClassificationMode==='manual';
     const type=manual?chosenSessionType('session-manual-types'):
         (fromPlan&&linkedDay?.dayType!=='REST'?linkedDay?.dayType:null);
@@ -2907,7 +2906,7 @@ async function startSession() {
     // RIR and RPE are recorded independently on each performed set.
     const legacyCategory=type==='CARDIO'?'CARDIO':type==='MOBILITY'?'MOBILITY':'MIXED';
     const body={
-        workoutDayId:dayId,supportsSessionCardio:true,sessionDate:$('session-date').value,
+        workoutDayId:dayId,supportsSessionCardio:true,supportsSessionCircuits:true,sessionDate:$('session-date').value,
         sessionCategory:legacyCategory,sessionIntensity:'MODERATE',
         trainingDayType:type||null,trainingDayTypeManual:manual,
         durationMinutes:null,notes:$('session-notes').value.trim()||null,
@@ -2919,7 +2918,7 @@ async function startSession() {
         state.currentSession.workoutDayId ??= body.workoutDayId;
         state.currentSession.trainingDayType ??= body.trainingDayType;
         state.currentSession.trainingDayTypeManual ??= body.trainingDayTypeManual;
-        state.sessionCardio=[]; state.sessionCardioReady=false; state.sessionExercises=[]; state.sessionSets.clear();
+        state.sessionCircuits=[]; state.sessionCardio=[]; state.sessionCardioReady=false; state.sessionExercises=[]; state.sessionSets.clear();
         state.sessionStartedAt = Date.now();
         localStorage.setItem('fitcore.lab.currentSession', state.currentSession.id);
         localStorage.setItem(SESSION_STARTED_KEY, state.sessionStartedAt);
@@ -4170,9 +4169,9 @@ function savePlanAdvancedConfig(event) {
 }
 
 async function recoverPlannedSessionExercises() {
-    if(!state.currentSession || !state.sessionCardioReady || state.sessionExercises.length || state.sessionCardio.length || state.sessionLoading) return;
+    if(!state.currentSession || !state.sessionCardioReady || state.sessionExercises.length || state.sessionCardio.length || state.sessionCircuits.length || state.sessionLoading || state.sessionCircuitBusy) return;
     try {
-        await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/import-planned-exercises?supportsSessionCardio=true`,
+        await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/import-planned-exercises?supportsSessionCardio=true&supportsSessionCircuits=true`,
             {method:'POST'});
         await loadSessionExercises();
         toast('Actividades del plan cargadas en la sesión.');
@@ -4224,13 +4223,13 @@ async function refreshAutomaticSessionClassification(){
 
 async function loadSessionExercises() {
     if (!state.currentSession) return renderSession();
-    if(state.sessionLoading||state.sessionCardioBusy||state.sessionFinishing)return;
+    if(state.sessionLoading||state.sessionCardioBusy||state.sessionCircuitBusy||state.sessionFinishing)return;
     const sessionId=state.currentSession.id,userId=state.auth.userId;
     const path=`/api/users/${userId}/workout-sessions/${sessionId}`;
     state.sessionLoading=true; state.sessionCardioReady=false;
     renderSession();
     try {
-        const [exercises,cardio] = await Promise.all([api(path+'/exercises'),api(path+'/cardio-blocks')]);
+        const [exercises,cardio,circuits] = await Promise.all([api(path+'/exercises'),api(path+'/cardio-blocks'),api(path+'/circuits')]);
         const details = await Promise.all(exercises.map(async exercise => {
             const [sets, previous] = await Promise.all([
                 api(`/api/users/${userId}/workout-session-exercises/${exercise.id}/sets`),
@@ -4239,14 +4238,14 @@ async function loadSessionExercises() {
             return {id:exercise.id, sets, previous};
         }));
         if(state.currentSession?.id!==sessionId||state.auth?.userId!==userId)return;
-        state.sessionExercises=exercises; state.sessionCardio=cardio; state.sessionCardioReady=true;
+        state.sessionExercises=exercises; state.sessionCardio=cardio; state.sessionCircuits=circuits; state.sessionCardioReady=true;
         state.sessionSets = new Map(details.map(item => [item.id, item.sets]));
         state.sessionPrevious = new Map(details.map(item => [item.id, item.previous]));
         renderSession();
         await renderSessionMiniMap();
         void refreshAutomaticSessionClassification();
     } catch (error) { toast(error.message, true); }
-    finally { state.sessionLoading=false; renderSessionCardio(); }
+    finally { state.sessionLoading=false; renderSessionCardio(); renderSessionCircuits(); }
 }
 
 function sessionBodyweightLoadCell(variant,set,number) {
@@ -4325,6 +4324,7 @@ function renderSession() {
     renderSessionSummary();
     manageSessionTimer(active);
     renderSessionCardio();
+    renderSessionCircuits();
     const container = $('session-exercises');
     if (!state.sessionExercises.length) {
         const planned = active && state.sessionCardioReady && !state.sessionCardio.length && state.currentSession?.workoutDayId != null;
@@ -4336,7 +4336,7 @@ function renderSession() {
         void renderSessionMiniMap();
         return;
     }
-    container.innerHTML = state.sessionExercises.map(exercise => {
+    container.innerHTML = state.sessionExercises.filter(exercise=>exercise.circuitId==null).map(exercise => {
         const sets = state.sessionSets.get(exercise.id) || [];
         const previous = state.sessionPrevious.get(exercise.id) || {sessionDate:null, sets:[]};
         const previousByNumber = new Map((previous.sets || []).map(set => [set.setNumber, set]));
@@ -4379,7 +4379,7 @@ function renderSession() {
             </tr>`;
         }).join('');
         return `<article class="session-card" data-session-exercise="${exercise.id}" data-exercise-name="${escapeHtml(exerciseName)}">
-            <div class="session-card-head"><div class="session-exercise-identity">${base ? exerciseThumb(base, 'session-exercise-thumb') : '<span class="session-exercise-thumb thumb-placeholder">FC</span>'}<div><div class="session-title-line"><h3>${escapeHtml(exerciseName)}</h3>${state.sessionCardio.length&&exercise.plannedExerciseOrder?`<span class="session-step-label">Paso ${Number(exercise.plannedExerciseOrder)}</span>`:""}<span class="status-pill" data-state="${completed?'COMPLETED':''}">${completed?'Completado':'En curso'}</span></div><div class="configuration-chips">${chips.map(chip => `<span>${escapeHtml(chip)}</span>`).join('')}</div><small>${escapeHtml(variant?.name || variantName(exercise.exerciseVariantCode))}</small></div></div><button class="icon-button danger" data-remove-session-exercise aria-label="Quitar ejercicio">×</button></div>
+            <div class="session-card-head"><div class="session-exercise-identity">${base ? exerciseThumb(base, 'session-exercise-thumb') : '<span class="session-exercise-thumb thumb-placeholder">FC</span>'}<div><div class="session-title-line"><h3>${escapeHtml(exerciseName)}</h3>${(state.sessionCardio.length||state.sessionCircuits.length)&&exercise.plannedExerciseOrder?`<span class="session-step-label">Paso ${Number(exercise.plannedExerciseOrder)}</span>`:""}<span class="status-pill" data-state="${completed?'COMPLETED':''}">${completed?'Completado':'En curso'}</span></div><div class="configuration-chips">${chips.map(chip => `<span>${escapeHtml(chip)}</span>`).join('')}</div><small>${escapeHtml(variant?.name || variantName(exercise.exerciseVariantCode))}</small></div></div><button class="icon-button danger" data-remove-session-exercise aria-label="Quitar ejercicio">×</button></div>
             ${plannedLabel?`<div class="session-planned-target">Objetivo del plan: <strong>${escapeHtml(plannedLabel)}</strong> · Registra los valores realizados.</div>`:''}
             ${perSide?`<div class="session-planned-target">Por lado: realiza ambos lados con la misma carga y cantidad antes de marcar la serie. Introduce el valor de un solo lado. Si son diferentes, no marques la serie como completada en este modo.</div>`:''}
             <div class="exercise-tools"><button class="rest-setting" data-edit-rest><span>⏱ Descanso</span><strong>${FitCoreRestWheel.label(rest)}</strong><small>Elegir tiempo</small></button><span>Series registradas: <strong>${sets.length}</strong></span><span>Anterior: <strong>${previous.sessionDate ? new Date(`${previous.sessionDate}T00:00:00`).toLocaleDateString('es-ES') : 'Sin registros'}</strong></span></div>
@@ -5235,23 +5235,23 @@ async function showSessionMuscles() {
 }
 
 async function finishSession(action) {
-    if (!state.currentSession || state.sessionFinishing || state.sessionCardioBusy || state.sessionLoading) return;
-    if(action==='complete'&&(!state.sessionCardioReady||FitCoreSessionCardio.summary(state.sessionCardio).pending))return toast('Resuelve las actividades de cardio pendientes antes de terminar.',true);
-    state.sessionFinishing=true; renderSessionCardio();
+    if (!state.currentSession || state.sessionFinishing || state.sessionCardioBusy || state.sessionCircuitBusy || state.sessionLoading) return;
+    if(action==='complete'&&(!state.sessionCardioReady||FitCoreSessionCardio.summary(state.sessionCardio).pending||state.sessionCircuits.some(c=>!c.resolved)))return toast('Resuelve las actividades pendientes de cardio y circuitos antes de terminar.',true);
+    state.sessionFinishing=true; renderSessionCardio(); renderSessionCircuits();
     try {
         if (action === 'complete') await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}`, {method:'PATCH', body:JSON.stringify({sessionDate:null, sessionCategory:null, sessionIntensity:null, durationMinutes:Math.max(1, Math.ceil(sessionElapsedSeconds()/60)), notes:null, estimatedTotalCaloriesBurned:null})});
         state.currentSession = await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}/${action}`, {method:'POST'}); clearSessionStorage(); renderSession(); toast(action === 'complete' ? 'Entrenamiento completado.':'Sesión cancelada.'); await loadOverview();
     }
     catch (error) { toast(error.message, true); }
-    finally {state.sessionFinishing=false;renderSessionCardio();}
+    finally {state.sessionFinishing=false;renderSessionCardio();renderSessionCircuits();}
 }
 
 function clearSessionStorage() { localStorage.removeItem('fitcore.lab.currentSession'); localStorage.removeItem(SESSION_STARTED_KEY); state.sessionStartedAt = null; stopRestTimer(); }
 
 async function deleteSession() {
-    if(!state.currentSession||state.sessionCardioBusy||state.sessionLoading||state.sessionFinishing)return;
+    if(!state.currentSession||state.sessionCardioBusy||state.sessionCircuitBusy||state.sessionLoading||state.sessionFinishing)return;
     if (!await confirmAction('Eliminar sesión', 'La sesión y sus registros se eliminarán de forma permanente.')) return;
-    try { await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}`, {method:'DELETE'}); state.currentSession=null; state.sessionExercises=[]; state.sessionSets.clear(); state.sessionCardio=[]; state.sessionCardioReady=false; clearSessionStorage(); renderSession(); toast('Sesión eliminada.'); }
+    try { await api(`/api/users/${state.auth.userId}/workout-sessions/${state.currentSession.id}`, {method:'DELETE'}); state.currentSession=null; state.sessionExercises=[]; state.sessionSets.clear(); state.sessionCircuits=[]; state.sessionCardio=[]; state.sessionCardioReady=false; clearSessionStorage(); renderSession(); toast('Sesión eliminada.'); }
     catch (error) { toast(error.message, true); }
 }
 
@@ -5979,6 +5979,7 @@ function bindEvents() {
     $('session-edit-auto').addEventListener('change',toggleSessionEditManualTypes);
     bindPlanCircuits();
     bindSessionCardio();
+    bindSessionCircuits();
     $('session-start').addEventListener('click',startSession); $('session-add-exercise').addEventListener('click',addSessionExercise); $('open-exercise-picker').addEventListener(
         'click',
         () => openExercisePicker('session')

@@ -708,7 +708,7 @@
                     </div>
                     <div class="section-heading session-list-heading"><div><p class="eyebrow">REGISTRO</p><h2>Actividades de la sesión</h2><p>Registra los resultados reales de cada actividad.</p></div><div class="button-row"><button id="session-add-cardio" class="button button-secondary" type="button" disabled hidden>+ Añadir cardio</button><button id="session-refresh" class="icon-button" aria-label="Recargar sesión">↻</button><button id="open-exercise-picker" class="button button-secondary" disabled>+ Añadir ejercicio</button></div></div>
                     <section id="session-cardio-section" class="session-cardio-section" aria-labelledby="session-cardio-heading" hidden><div class="session-cardio-section-head"><div><p class="eyebrow">RESISTENCIA</p><h3 id="session-cardio-heading">Cardio</h3></div><div id="session-cardio-summary" class="session-cardio-summary" aria-live="polite"></div></div><div id="session-cardio-list" class="session-cardio-list"></div></section>
-                    <div id="session-exercises" class="session-exercises"><div class="empty-state large">Inicia una sesión para registrar ejercicios y series.</div></div>
+                    <section id="session-circuits" class="session-circuits" aria-label="Circuitos de la sesión" hidden></section><div id="session-exercises" class="session-exercises"><div class="empty-state large">Inicia una sesión para registrar ejercicios y series.</div></div>
                 </div>
             </div>
         </section>
@@ -1320,6 +1320,11 @@
 <script src="./session-cardio.js" defer></script>
 <script src="./endurance-history.js" defer></script>
 <script src="./plan-circuits.js" defer></script>
+<dialog id="session-circuit-dialog" class="compact-dialog" aria-labelledby="session-circuit-title">
+<form id="session-circuit-form"><div class="dialog-heading compact"><div><p class="eyebrow">ENTRENAMIENTO · CIRCUITO</p><h2 id="session-circuit-title">Registrar estación</h2><p id="session-circuit-target"></p></div><button type="button" class="icon-button" data-close-session-circuit aria-label="Cerrar">×</button></div>
+<div id="session-circuit-fields" class="session-circuit-fields"></div>
+<div class="dialog-actions"><p id="session-circuit-error" role="alert"></p><button type="button" class="button button-secondary" data-close-session-circuit>Cancelar</button><button type="submit" class="button button-primary">Guardar resultado</button></div></form></dialog>
+<script src="./session-circuits.js" defer></script>
 <script src="./app.js" defer></script>
 
 

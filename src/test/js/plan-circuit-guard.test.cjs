@@ -43,12 +43,12 @@ test('circuit summary uses rounds and circuit recovery without adding station re
  assert.equal(result.plannedSets,6);assert.equal(result.lowerSeconds,390);assert.equal(result.upperSeconds,510);
  assert.equal(result.hasAssumedRest,false);
 });
-test('editor persists circuits, loads and copies them; circuit execution stays guarded',()=>{
+test('editor persists circuits, loads and copies them; execution explicitly opts in',()=>{
  const app=fs.readFileSync(path.join(root,'app.js'),'utf8'),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  assert.match(app,/circuits:FitCorePlanCircuits.copy\(day.circuits\)/);
  assert.match(app,/renderCircuitExerciseRows\(day\)/);
  assert.match(app,/FitCorePlanCircuits.effective\(day\).map\(exercise/);
- assert.match(app,/if\(fromPlan&&linkedDay\.circuits\?\.length\)return toast/);
+ assert.match(app,/supportsSessionCircuits:true/);
  assert.doesNotMatch(app,/Plan con circuitos · Solo lectura/);
  assert.ok(html.indexOf('plan-circuits.js')<html.indexOf('src="./app.js"'));
 });

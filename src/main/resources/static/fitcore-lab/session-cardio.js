@@ -88,7 +88,7 @@ function renderSessionCardio(){
     const section=$('session-cardio-section');
     if(!section)return;
     const active=state.currentSession?.status==='IN_PROGRESS',exists=!!state.currentSession;
-    const ready=state.sessionCardioReady,loading=state.sessionLoading,busy=state.sessionCardioBusy||state.sessionFinishing;
+    const ready=state.sessionCardioReady,loading=state.sessionLoading,busy=state.sessionCardioBusy||state.sessionCircuitBusy||state.sessionFinishing;
     const blocks=state.sessionCardio;
     const pure=exists&&!state.sessionExercises.length&&(blocks.length>0||state.currentSession?.trainingDayType==='CARDIO');
     const show=exists&&((active&&!ready)||blocks.length>0||(active&&pure));
@@ -97,7 +97,7 @@ function renderSessionCardio(){
     $('session-add-cardio').disabled=!ready||loading||busy;
     $('session-refresh').disabled=loading||busy;
     $('open-exercise-picker').disabled=!active||!ready||loading||busy;
-    $('session-complete').disabled=!active||!ready||loading||busy||FitCoreSessionCardio.summary(blocks).pending>0;
+    $('session-complete').disabled=!active||!ready||loading||busy||FitCoreSessionCardio.summary(blocks).pending>0||state.sessionCircuits.some(c=>!c.resolved);
     $('view-training').classList.toggle('session-cardio-only',pure&&ready);
     $('session-exercises').hidden=pure&&ready;
     const summary=FitCoreSessionCardio.summary(blocks);
@@ -107,7 +107,7 @@ function renderSessionCardio(){
         '<p class="session-cardio-help">Añade una actividad cardiovascular para empezar.</p>';
 }
 function openSessionCardioResult(block){
-    if(!state.sessionCardioReady||state.sessionCardioBusy||state.currentSession?.status!=='IN_PROGRESS')return;
+    if(!state.sessionCardioReady||state.sessionCardioBusy||state.sessionCircuitBusy||state.currentSession?.status!=='IN_PROGRESS')return;
     sessionCardioDraft={sessionId:state.currentSession.id,id:block.id,startedAt:block.actualStartedAt??null};
     $('session-cardio-result-title').textContent=FitCorePlanCardio.MODALITIES[block.modality]||'Registrar cardio';
     $('session-cardio-result-target').textContent='Objetivo: '+FitCorePlanCardio.durationLabel(block.durationMinSeconds,block.durationMaxSeconds)+' · '+FitCorePlanCardio.INTENSITIES[block.intensity];
@@ -126,7 +126,7 @@ function openSessionCardioResult(block){
     $('session-cardio-result-dialog').showModal();
 }
 async function mutateSessionCardio(draft,suffix,payload){
-    if(state.sessionCardioBusy||!state.sessionCardioReady||state.currentSession?.id!==draft.sessionId)return false;
+    if(state.sessionCardioBusy||state.sessionCircuitBusy||!state.sessionCardioReady||state.currentSession?.id!==draft.sessionId)return false;
     state.sessionCardioBusy=true;renderSessionCardio();
     try{
         const result=await api(sessionCardioPath(draft.sessionId)+'/'+draft.id+'/'+suffix,{method:'PUT',...(payload?{body:JSON.stringify(payload)}:{})});
@@ -139,7 +139,7 @@ async function mutateSessionCardio(draft,suffix,payload){
 function bindSessionCardio(){
     const dialog=$('session-cardio-result-dialog'),form=$('session-cardio-result-form');
     $('session-add-cardio').addEventListener('click',()=>{
-        if(!state.sessionCardioReady||state.sessionCardioBusy||state.currentSession?.status!=='IN_PROGRESS'||state.currentSession.workoutDayId!=null)return;
+        if(!state.sessionCardioReady||state.sessionCardioBusy||state.sessionCircuitBusy||state.currentSession?.status!=='IN_PROGRESS'||state.currentSession.workoutDayId!=null)return;
         planCardioDraft={free:true,sessionId:state.currentSession.id};
         populateCardioPrescriptionDialog(null,true);
     });
