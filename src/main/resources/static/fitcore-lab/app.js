@@ -6040,6 +6040,7 @@ function bindEvents() {
     bindSessionCardio();
     bindSessionCircuits();
     bindTemplateSelector();
+    bindWeeklyProgramSelector();
     $('session-start').addEventListener('click',startSession); $('session-add-exercise').addEventListener('click',addSessionExercise); $('open-exercise-picker').addEventListener(
         'click',
         () => openExercisePicker('session')

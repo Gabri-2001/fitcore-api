@@ -147,6 +147,7 @@
                     </div>
                 </div>
                 <div class="plan-overview-actions">
+                    <button type="button" id="plan-week-programs" class="button button-secondary" aria-haspopup="dialog" aria-controls="weekly-program-dialog">▦ Programas semanales</button>
 
                     <button
                             type="button"
@@ -1338,6 +1339,12 @@
     </div>
 </dialog>
 <script src="./template-selector.js" defer></script>
+<dialog id="weekly-program-dialog" class="compact-dialog" aria-labelledby="weekly-program-title">
+  <div class="dialog-heading compact"><div><p class="eyebrow">FITCORE · PLANIFICACIÓN SEMANAL</p><h2 id="weekly-program-title">Programas semanales</h2><p id="weekly-program-subtitle">Explora programas y comprueba su compatibilidad.</p></div><button type="button" class="icon-button" data-week-close aria-label="Cerrar">×</button></div>
+  <div id="weekly-program-content" class="weekly-program-content"></div>
+  <div class="dialog-actions"><button type="button" id="weekly-program-back" class="button button-secondary" hidden>Volver a la biblioteca</button><button type="button" class="button button-secondary" data-week-close>Cerrar</button></div>
+</dialog>
+<script src="./weekly-program-selector.js" defer></script>
 <script src="./app.js" defer></script>
 
 
