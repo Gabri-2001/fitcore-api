@@ -801,7 +801,7 @@ function renderPlanDays() {
                 ${sections.exercise?`<div class="plan-exercise-table">
                     <div class="plan-exercise-columns" aria-hidden="true">
                         <span>Ejercicio</span><span>Series</span>
-                        <span>Reps / Tiempo</span><span>RIR objetivo</span><span>Descanso</span><span>Acciones</span>
+                        <span>Reps / Tiempo</span><span>RIR</span><span>Descanso</span><span>Acciones</span>
                     </div>
                     <div class="day-exercises" data-plan-section="exercise">${day.exercises.length
                         ? day.exercises.map((exercise,index)=>exerciseEditor(exercise,index,index)).join('')
@@ -1324,6 +1324,16 @@ function syncPickerGoalFields(variant) {
     $('plan-picker-reps').required=!timed;
     $('plan-picker-duration').required=timed;
 }
+// Keep the +/- actions and the same synchronized field, but make the
+// central fixed repetition value a direct entry point to fixed/ranged editing.
+function planFixedRepsStepper(value) {
+    const reps=Number(value)||10;
+    return '<div class="plan-stepper plan-fixed-reps-stepper" data-plan-stepper>'+
+        '<input type="hidden" data-exercise-reps min="1" value="'+reps+'">'+
+        '<button type="button" data-step-field="reps" data-step="-1" aria-label="Reducir repeticiones">−</button>'+
+        '<button type="button" class="plan-fixed-reps-value" data-edit-plan-target="target" aria-haspopup="dialog" aria-label="Configurar repeticiones: '+reps+'"><strong>'+reps+'</strong><span aria-hidden="true">⌄</span></button>'+
+        '<button type="button" data-step-field="reps" data-step="1" aria-label="Aumentar repeticiones">＋</button></div>';
+}
 function exerciseEditor(exercise, index, stepIndex=index) {
     const variant = state.variants.find(item => item.code === exercise.exerciseVariantCode);
     const base = state.exercises.find(item => item.code === variant?.exerciseCode);
@@ -1341,7 +1351,7 @@ function exerciseEditor(exercise, index, stepIndex=index) {
           '<button type="button" class="plan-target-trigger is-defined" data-edit-plan-target="target" aria-haspopup="dialog" aria-label="Editar rango de '+(timed?'duración':'repeticiones')+'">'+
           '<strong>'+escapeHtml(target.target)+'</strong><span aria-hidden="true">⌄</span></button>'+
           (target.perSide?'<small>Por lado</small>':'')+'</div>'
-        : '<div class="plan-target-cell">'+(timed?planTimedStepper(exercise.targetDurationSeconds??45):planStepper('reps',exercise.reps||10,1,'','repeticiones'))+
+        : '<div class="plan-target-cell">'+(timed?planTimedStepper(exercise.targetDurationSeconds??45):planFixedRepsStepper(exercise.reps||10))+
           (target.perSide?'<small>Por lado</small>':'')+'</div>';
     const quickRir=timed?'<div class="plan-rir-cell"><span class="plan-rir-na" aria-label="RIR no aplicable">—</span></div>':
         '<div class="plan-rir-cell"><button type="button" class="plan-target-trigger'+(target.rir==='—'?'':' is-defined')+
@@ -1618,7 +1628,7 @@ function openPlanTargetsDialog(dayIndex,exerciseIndex,quick=null){
     $('plan-targets-main-title').textContent=timed?'Duración':'Repeticiones';
     const low=timed?exercise.targetDurationSeconds:exercise.reps;
     const high=timed?exercise.targetDurationMaxSeconds:exercise.repsMax;
-    $('plan-targets-mode').value=high==null?'fixed':'range';
+    $('plan-targets-mode').value=high==null||high===low?'fixed':'range';
     for(const [id,value] of [['plan-targets-min',low??(timed?45:10)],['plan-targets-max',high??low??(timed?45:10)]]){
         const input=$(id);
         input.type=timed?'text':'number';
@@ -1659,7 +1669,7 @@ function savePlanTargets(event){
         $('plan-targets-error').textContent='Revisa los objetivos. El máximo debe ser igual o mayor al mínimo; el RIR admite valores de 0 a 10.';
         return;
     }
-    Object.assign(exercise,proposed);
+    Object.assign(exercise,proposed,FitCorePlanTargets.extensions(proposed));
     $('plan-targets-dialog').close();
     renderPlanMode();
     toast('Objetivos actualizados. Guarda el plan para conservar los cambios.');

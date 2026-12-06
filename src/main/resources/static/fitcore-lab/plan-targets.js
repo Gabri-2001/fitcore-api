@@ -2,7 +2,8 @@
 (function(root){
     'use strict';
     function extensions(e){
-        return {repsMax:e.repsMax??null,targetDurationMaxSeconds:e.targetDurationMaxSeconds??null,
+        return {repsMax:e.repsMax!=null&&e.repsMax===e.reps&&e.targetDurationSeconds==null?null:e.repsMax??null,
+            targetDurationMaxSeconds:e.targetDurationMaxSeconds!=null&&e.targetDurationMaxSeconds===e.targetDurationSeconds&&e.reps==null?null:e.targetDurationMaxSeconds??null,
             targetRirMin:e.targetRirMin??null,targetRirMax:e.targetRirMax??null,countingMode:e.countingMode??'TOTAL'};
     }
     const supportsPerSide=variant=>['UNILATERAL','ALTERNATING','ISO_LATERAL'].includes(variant?.laterality);
@@ -12,7 +13,7 @@
     }
     const positive=v=>Number.isSafeInteger(v)&&v>0;
     function valid(e,timed){
-        const x=extensions(e);
+        const x={...extensions(e),repsMax:e.repsMax??null,targetDurationMaxSeconds:e.targetDurationMaxSeconds??null};
         const low=timed?e.targetDurationSeconds:e.reps;
         if(!['TOTAL','PER_SIDE'].includes(x.countingMode)||(x.countingMode==='PER_SIDE'&&e.targetDistanceMeters!=null))return false;
         if(!positive(low)|| (timed&&low>359999))return false;
@@ -60,7 +61,7 @@
     function display(e,timed,formatTime){
         const low=timed?e.targetDurationSeconds:e.reps;
         const high=timed?e.targetDurationMaxSeconds:e.repsMax;
-        const range=high!=null;
+        const range=high!=null&&high!==low;
         const format=timed?formatTime:String;
         const rir=e.targetRirMin==null?'—':String(e.targetRirMin)+
             (e.targetRirMax!=null&&e.targetRirMax!==e.targetRirMin?'–'+e.targetRirMax:'');

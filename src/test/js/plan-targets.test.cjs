@@ -74,7 +74,7 @@ test('full and compact targets use the same draft, range validation and existing
  assert.doesNotMatch(row,/plan-target-hint|targetLabel/);
  assert.match(row,/data-edit-plan-target="target"/);assert.match(row,/data-edit-plan-target="rir"/);
  assert.match(row,/data-exercise-durationSeconds/);assert.match(row,/data-exercise-reps/);
- assert.match(app,/<span>Reps \/ Tiempo<\/span><span>RIR objetivo<\/span>/);
+ assert.match(app,/<span>Reps \/ Tiempo<\/span><span>RIR<\/span>/);
  assert.match(app,/input\.min=String\(min\)/);
  assert.match(app,/updatePlanTargetControls\(true\)/);
  assert.match(app,/mode:'plan-targets',seconds:/);
@@ -83,4 +83,31 @@ test('full and compact targets use the same draft, range validation and existing
  assert.match(html,/id="plan-targets-mode"/);
  assert.match(css,/#plan-targets-dialog\[open\].*height:560px/);
  assert.match(css,/#plan-targets-rir-enabled.*min-height:24px;max-height:24px/);
+});
+
+test('equal bounds serialize and render as fixed without clearing RIR',()=>{
+ const fixed={reps:10,repsMax:10,targetRirMin:2,targetRirMax:2};
+ assert.equal(targets.extensions(fixed).repsMax,null);
+ assert.equal(targets.extensions(fixed).targetRirMax,2);
+ assert.deepEqual(targets.display(fixed,false,duration.format),{target:'10',range:false,rir:'2',perSide:false});
+ const timed={targetDurationSeconds:45,targetDurationMaxSeconds:45};
+ assert.equal(targets.extensions(timed).targetDurationMaxSeconds,null);
+ assert.equal(targets.display(timed,true,duration.format).range,false);
+ assert.equal(targets.extensions({reps:8,repsMax:12}).repsMax,12);
+ assert.equal(targets.valid({reps:10,repsMax:9},false),false);
+ assert.equal(targets.valid({reps:10,repsMax:10,targetDurationSeconds:45},true),false);
+});
+test('fixed repetitions expose target editor alongside working stepper controls',()=>{
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+ const fixed=app.slice(app.indexOf('function planFixedRepsStepper('),app.indexOf('function exerciseEditor('));
+ assert.match(fixed,/data-exercise-reps min="1"/);
+ assert.match(fixed,/data-step-field="reps" data-step="-1"/);
+ assert.match(fixed,/data-step-field="reps" data-step="1"/);
+ assert.match(fixed,/data-edit-plan-target="target"/);
+ assert.match(app,/planFixedRepsStepper\(exercise\.reps\|\|10\)/);
+ assert.match(app,/high==null\|\|high===low\?'fixed':'range'/);
+ assert.match(app,/Object\.assign\(exercise,proposed,FitCorePlanTargets\.extensions\(proposed\)\)/);
+ assert.match(css,/\.target-modal-body \{[^}]*min-height:0;overflow:auto/);
+ assert.match(css,/#plan-targets-form \{[^}]*grid-template-rows:auto minmax\(0,1fr\) auto auto/);
+ assert.match(css,/#plan-targets-dialog\[data-quick="rir"\]\[open\] \{[^}]*height:600px/);
 });

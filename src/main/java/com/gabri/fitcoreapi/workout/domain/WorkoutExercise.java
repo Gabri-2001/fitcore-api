@@ -104,8 +104,10 @@ public class WorkoutExercise extends BaseEntity {
                 (rirMin != null && (reps == null || reps < 1 || targetDurationSeconds != null ||
                         rirMin < 0 || rirMax > 10 || rirMax < rirMin)))
             throw new IllegalArgumentException("Rango de RIR objetivo no válido");
-        this.repsMax = repsMax;
-        this.targetDurationMaxSeconds = durationMax;
+        // A degenerate range is a fixed target, not a separate prescription.
+        // Validate first so incompatible or inverted inputs are never hidden.
+        this.repsMax = java.util.Objects.equals(reps, repsMax) ? null : repsMax;
+        this.targetDurationMaxSeconds = java.util.Objects.equals(targetDurationSeconds, durationMax) ? null : durationMax;
         this.targetRirMin = rirMin;
         this.targetRirMax = rirMax;
     }

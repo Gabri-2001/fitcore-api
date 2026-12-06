@@ -191,6 +191,30 @@ class WorkoutPlanServiceTest {
     }
 
     @Test
+    void equalTargetBoundsAreCanonicalFixedPrescriptions() {
+        var variant = mock(ExerciseVariant.class);
+        var exercise = new WorkoutExercise(variant, 3, 10, 90, 1);
+        exercise.configureTargetExtensions(10, null, null, null);
+        assertEquals(10, exercise.getReps());
+        assertNull(exercise.getRepsMax());
+        assertFalse(exercise.hasExtendedTargets());
+        assertNull(exercise.copyPrescription().getRepsMax());
+
+        exercise.configureTargetExtensions(10, null, 2, 2);
+        assertNull(exercise.getRepsMax());
+        assertEquals(2, exercise.getTargetRirMin());
+        assertEquals(2, exercise.getTargetRirMax());
+
+        var timed = new WorkoutExercise(variant, 3, null, 90, 1, 45, null);
+        timed.configureTargetExtensions(null, 45, null, null);
+        assertEquals(45, timed.getTargetDurationSeconds());
+        assertNull(timed.getTargetDurationMaxSeconds());
+        assertFalse(timed.hasExtendedTargets());
+        assertThrows(IllegalArgumentException.class,
+                () -> timed.configureTargetExtensions(null, 44, null, null));
+    }
+
+    @Test
     void cardioPlanCreationAndDuplicationPreserveOrderedBlocks() throws Exception {
         User user = new User("Test", "cardio@test.com", 24, null, null);
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));

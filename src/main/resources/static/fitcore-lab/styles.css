@@ -4779,7 +4779,7 @@ body.resting .toast-region { bottom: 190px; }
 #plan-targets-dialog .dialog-heading h2 {margin:4px 0;}
 #plan-targets-dialog .dialog-heading p:not(.eyebrow) {margin:0;font-size:12px;}
 #plan-targets-dialog [hidden] {display:none!important;}
-.target-modal-body {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;padding:14px 22px;align-content:start;min-height:0;}
+.target-modal-body {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;padding:14px 22px;align-content:start;min-height:0;overflow:auto;overscroll-behavior:contain;}
 .target-modal-column {display:grid;gap:8px;align-content:start;min-width:0;}
 .target-modal-column h3 {margin:0;font-size:15px;color:var(--ink);}
 .target-rir-column,.target-time-note {border-left:1px solid var(--line);padding-left:22px;}
@@ -4824,10 +4824,25 @@ body.resting .toast-region { bottom: 190px; }
 #plan-targets-error {margin:0 auto 0 0;font-size:11px;line-height:1.3;max-width:48%;}
 #plan-targets-save:disabled {opacity:.5;cursor:not-allowed;}
 /* Quick edits share the full editor draft and validation, without a second data path. */
-#plan-targets-dialog[data-quick="target"][open],#plan-targets-dialog[data-quick="rir"][open] {width:min(460px,calc(100vw - 28px));height:480px;}
+#plan-targets-dialog[data-quick="target"][open],#plan-targets-dialog[data-quick="rir"][open] {width:min(480px,calc(100vw - 28px));height:600px;max-height:calc(100dvh - 28px);}
 #plan-targets-dialog[data-quick="target"] .target-modal-body,#plan-targets-dialog[data-quick="rir"] .target-modal-body {grid-template-columns:1fr;}
 #plan-targets-dialog[data-quick="target"] .target-rir-column,#plan-targets-dialog[data-quick="target"] .target-time-note,#plan-targets-dialog[data-quick="rir"] .target-main-column {display:none;}
 #plan-targets-dialog[data-quick="rir"] .target-rir-column {border:0;padding:0;}
+#plan-targets-dialog[data-quick] .target-modal-body {position:relative;}
+#plan-targets-dialog[data-quick="target"] .target-summary,#plan-targets-dialog[data-quick="rir"] .target-summary {grid-template-columns:minmax(0,1fr);}
+#plan-targets-dialog[data-quick="target"] .target-summary-effort,#plan-targets-dialog[data-quick="rir"] .target-summary>div:first-child {display:none;}
+#plan-targets-dialog[data-quick="rir"] .target-summary-effort {border:0;padding:0;}
+#plan-targets-dialog[data-quick="target"] .target-main-column,#plan-targets-dialog[data-quick="rir"] .target-rir-column {gap:7px;}
+#plan-targets-dialog[data-quick="target"] .target-config-panel,#plan-targets-dialog[data-quick="rir"] .target-config-panel {gap:7px;}
+#plan-targets-dialog .target-summary {position:relative;min-width:0;}
+/* Reserve the summary/footer in their own grid tracks; the body alone may
+   scroll on a constrained screen, never behind the summary. */
+#plan-targets-dialog .target-modal-actions {position:relative;}
+#view-plans .plan-fixed-reps-stepper {grid-template-columns:19px minmax(0,1fr) 19px;}
+#view-plans .plan-fixed-reps-stepper .plan-fixed-reps-value {display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;font-size:12px;cursor:pointer;}
+#view-plans .plan-fixed-reps-value strong {font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;}
+#view-plans .plan-fixed-reps-value span {font-size:11px;flex-shrink:0;}
+#view-plans .plan-fixed-reps-value:focus-visible {outline:2px solid #a6cc73;outline-offset:-2px;}
 @media (max-width:720px),(max-height:600px) {
     #plan-targets-dialog[open] {height:min(560px,calc(100dvh - 20px));}
     .target-modal-body {overflow:auto;}
