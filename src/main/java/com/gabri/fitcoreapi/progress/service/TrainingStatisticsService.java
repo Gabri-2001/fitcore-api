@@ -116,7 +116,8 @@ public class TrainingStatisticsService {
         BigDecimal bestOneRepMax = rounded(logs.stream().map(ExerciseSetLog::estimatedOneRepMax)
                 .max(BigDecimal::compareTo).orElse(BigDecimal.ZERO));
         return new Snapshot(
-                new TrainingPeriodStatsResponse(periodSessions.size(), duration, logs.size(), totalVolume, bestOneRepMax),
+                new TrainingPeriodStatsResponse(periodSessions.size(), duration, logs.size(), totalVolume, bestOneRepMax,
+                        CircuitPeriodStats.from(periodSessions)),
                 logs
         );
     }

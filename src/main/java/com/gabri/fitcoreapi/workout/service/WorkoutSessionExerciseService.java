@@ -139,7 +139,7 @@ public class WorkoutSessionExerciseService {
     ) {
         WorkoutSessionExercise current = ownedExercise(userId, workoutSessionId, sessionExerciseId);
         return workoutSessionExerciseRepository
-                .findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDesc(
+                .findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualAndSetLogsCompletedTrueOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDescIdDesc(
                         userId,
                         current.getExerciseVariant().getId(),
                         current.getCountingMode(),

@@ -4610,7 +4610,7 @@ function calculateSessionVolume() {
             const seconds=set.durationSeconds==null?null:Number(set.durationSeconds);
             const distance=set.distanceMeters==null?null:Number(set.distanceMeters);
             const factor=FitCorePlanTargets.multiplier(set.countingMode?set:sessionExercise);
-            const validReps=Number.isSafeInteger(reps)&&reps>=0;
+            const validReps=reps!=null&&Number.isSafeInteger(reps)&&reps>=0;
             if(validReps)totalReps+=reps*factor;
             if(Number.isSafeInteger(seconds)&&seconds>0)totalTimedSeconds+=seconds*factor;
             if(Number.isFinite(distance)&&distance>0)totalDistanceMeters+=distance;
@@ -4619,7 +4619,7 @@ function calculateSessionVolume() {
                 continue;
             }
             // Solo el peso externo real entra en kg × repeticiones.
-            if(validReps && Number.isFinite(weight)&&weight>=0) {
+            if(validReps && weight!=null && Number.isFinite(weight)&&weight>=0) {
                 volumeGrams+=Math.round(weight*1000)*reps*factor;
             } else if(validReps && reps>0) {
                 setsWithoutVolume++;
@@ -5163,6 +5163,7 @@ async function combinedSessionActivations() {
     const priority = {SECONDARY:1, PRIMARY:2}; const combined = new Map();
     state.sessionExercises.forEach(exercise => {
         const completedSets = (state.sessionSets.get(exercise.id) || []).filter(set => set.completed).length;
+        if(!completedSets)return;
         (state.sessionActivations.get(exercise.exerciseVariantCode) || []).filter(item => item.role !== 'STABILIZER').forEach(item => {
             const previous = combined.get(item.muscleCode); combined.set(item.muscleCode, {...item, role:!previous || priority[item.role] > priority[previous.role] ? item.role : previous.role, sets:(previous?.sets || 0) + completedSets});
         });
@@ -5340,6 +5341,13 @@ async function loadStats() {
         const stats = await api(`/api/users/${state.auth.userId}/training-statistics?from=${$('stats-from').value}&to=${$('stats-to').value}`); const c = stats.current || {}; const cmp = stats.comparison || {};
         $('stat-workouts').textContent = c.workouts ?? 0; $('stat-duration').textContent = `${formatNumber(c.durationMinutes)} min`; $('stat-volume').textContent = `${formatNumber(c.totalVolume)} kg`; $('stat-sets').textContent = c.completedSets ?? 0;
         $('stat-workouts-change').textContent = changeLabel(cmp.workoutsChangePercent); $('stat-duration-change').textContent = changeLabel(cmp.durationChangePercent); $('stat-volume-change').textContent = changeLabel(cmp.volumeChangePercent); $('stat-sets-change').textContent = changeLabel(cmp.completedSetsChangePercent);
+        const circuit=c.circuits;
+        $('stat-circuit-panel').hidden=!circuit?.circuits;
+        $('stat-circuit-planned').textContent=circuit?.plannedStations??0;
+        $('stat-circuit-performed').textContent=circuit?.performedStations??0;
+        $('stat-circuit-skipped').textContent=circuit?.skippedStations??0;
+        $('stat-circuit-compliance').textContent=circuit?.performedPercent==null?'—':formatNumber(circuit.performedPercent)+'%';
+        $('stat-circuit-detail').textContent=(circuit?.fullyPerformedCircuits??0)+' de '+(circuit?.circuits??0)+' circuitos realizados íntegramente'+(circuit?.pendingStations?' · '+circuit.pendingStations+' pendientes':'');
         renderDistribution(stats.muscleDistribution || []); renderGoalAssessment(stats.goalProgress); $('metric-workouts').textContent = c.workouts ?? 0;
     } catch (error) { if (error.status !== 404) toast(error.message, true); }
 }

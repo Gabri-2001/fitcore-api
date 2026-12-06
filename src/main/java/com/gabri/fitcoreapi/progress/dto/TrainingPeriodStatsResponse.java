@@ -7,6 +7,11 @@ public record TrainingPeriodStatsResponse(
         long durationMinutes,
         long completedSets,
         BigDecimal totalVolume,
-        BigDecimal bestEstimatedOneRepMax
+        BigDecimal bestEstimatedOneRepMax,
+        CircuitPeriodStats circuits
 ) {
+    public TrainingPeriodStatsResponse(long workouts,long durationMinutes,long completedSets,
+            BigDecimal totalVolume,BigDecimal bestEstimatedOneRepMax) {
+        this(workouts,durationMinutes,completedSets,totalVolume,bestEstimatedOneRepMax,CircuitPeriodStats.empty());
+    }
 }

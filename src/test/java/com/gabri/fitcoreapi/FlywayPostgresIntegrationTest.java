@@ -442,6 +442,92 @@ class FlywayPostgresIntegrationTest {
                 """,Integer.class,id));
     }
 
+    @Autowired
+    com.gabri.fitcoreapi.progress.service.TrainingStatisticsService trainingStatistics;
+    @Autowired
+    com.gabri.fitcoreapi.progress.service.ExerciseProgressService exerciseProgress;
+    @Autowired
+    com.gabri.fitcoreapi.workout.repository.WorkoutSessionExerciseRepository sessionExerciseHistory;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void countsCircuitWorkExactlyOnceAndIgnoresOmittedAndUnfinishedSessions() {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Circuit statistics","circuit-stats@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var date=java.time.LocalDate.of(2026,12,6);
+        var plan=new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),"Circuit statistics",null,1,true,date,null);
+        plan.setUser(user);
+        var day=new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Circuit",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED);
+        var variant=variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var plank=variantRepository.findByCodeAndActiveTrue("sidePlankBodyweightKneeBent").orElseThrow();
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,10,0,1));
+        var timed=new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(plank,1,null,0,2,20,null);
+        timed.configureCountingMode(com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.PER_SIDE);
+        day.addWorkoutExercise(timed);
+        day.addCircuit("A",1,2,3,30,90,null);
+        plan.addWorkoutDay(day);templateEntityManager.persist(plan);templateEntityManager.flush();
+        var session=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(user);session.setWorkoutDay(day);
+        var c=session.addCircuit(day.getCircuits().getFirst());
+        var first=c.sequence().get(0).log();
+        first.update(1,new java.math.BigDecimal("20.00"),10,2,null,true,null);
+        first.markCircuitResult(java.time.Instant.now());
+        var second=c.sequence().get(1).log();
+        second.update(1,null,null,null,null,true,null);
+        second.updateMetrics(25,null,null,null,"BODYWEIGHT");
+        second.markCircuitResult(java.time.Instant.now());
+        assertEquals(50L,second.totalWorkSeconds());
+        assertEquals(0,second.estimatedOneRepMax().signum());
+        c.sequence().stream().filter(step->!step.log().isCircuitResolved()).forEach(step->step.log().skipCircuitStation(java.time.Instant.now()));
+        c.getStations().forEach(com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise::synchronizeSetSummary);
+        templateEntityManager.persist(session);templateEntityManager.flush();
+        var userId=user.getId();
+        assertEquals(0L,trainingStatistics.getStatistics(userId,date,date).current().completedSets());
+        session.complete(java.time.Instant.now());templateEntityManager.flush();
+        // A later completed, fully omitted circuit must not hide the earlier actual performance.
+        var skippedSession=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date.plusDays(1),
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,1,null,null);
+        skippedSession.setUser(user);skippedSession.setWorkoutDay(day);
+        var skipped=skippedSession.addCircuit(day.getCircuits().getFirst());
+        skipped.sequence().forEach(step->step.log().skipCircuitStation(java.time.Instant.now()));
+        skipped.getStations().forEach(com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise::synchronizeSetSummary);
+        skippedSession.complete(java.time.Instant.now());templateEntityManager.persist(skippedSession);
+        templateEntityManager.flush();
+        var sessionId=session.getId();
+        var skippedId=skippedSession.getId();
+        var variantId=variant.getId();
+        templateEntityManager.clear();
+        var stats=trainingStatistics.getStatistics(userId,date,date.plusDays(1)).current();
+        assertEquals(2L,stats.workouts());
+        assertEquals(2L,stats.completedSets());
+        assertEquals(new java.math.BigDecimal("200.00"),stats.totalVolume());
+        assertEquals(new java.math.BigDecimal("26.67"),stats.bestEstimatedOneRepMax());
+        assertEquals(2L,stats.circuits().circuits());
+        assertEquals(12L,stats.circuits().plannedStations());
+        assertEquals(2L,stats.circuits().performedStations());
+        assertEquals(10L,stats.circuits().skippedStations());
+        assertEquals(0L,stats.circuits().pendingStations());
+        assertEquals(0L,stats.circuits().fullyPerformedCircuits());
+        assertEquals(new java.math.BigDecimal("16.67"),stats.circuits().performedPercent());
+        var history=exerciseProgress.byVariant(userId,"chestPressMachinePronatedMediumGrip");
+        assertEquals(1L,history.completedSets());
+        assertEquals(new java.math.BigDecimal("200.00"),history.totalVolume());
+        var timedHistory=exerciseProgress.byVariant(userId,"sidePlankBodyweightKneeBent");
+        assertEquals(1L,timedHistory.timedSets());
+        assertEquals(25,timedHistory.maximumDurationSeconds());
+        assertEquals(0,timedHistory.totalVolume().signum());
+        assertEquals(com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.PER_SIDE,timedHistory.history().getFirst().countingMode());
+        var previous=sessionExerciseHistory.findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualAndSetLogsCompletedTrueOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDescIdDesc(
+                userId,variantId,com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionStatus.COMPLETED,-1L,date.plusDays(2)).orElseThrow();
+        assertEquals(sessionId,previous.getWorkoutSession().getId());
+        org.junit.jupiter.api.Assertions.assertNotEquals(skippedId,previous.getWorkoutSession().getId());
+    }
+
     @Test
     void seedsFourBasicMobilityVariantsWithoutInventingStrengthActivation() {
         assertEquals(4, jdbcTemplate.queryForObject("""

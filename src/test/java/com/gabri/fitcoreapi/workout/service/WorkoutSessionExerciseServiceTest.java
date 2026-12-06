@@ -77,7 +77,7 @@ class WorkoutSessionExerciseServiceTest {
         previous.addSetLog(new ExerciseSetLog(previous, 1, new BigDecimal("30.00"), 10, 2, new BigDecimal("8.0"), true, null));
         previous.addSetLog(new ExerciseSetLog(previous, 3, new BigDecimal("35.00"), 6, 0, new BigDecimal("10.0"), false, null));
         when(sessionExercises.findByIdAndWorkoutSessionUserId(44L, 7L)).thenReturn(Optional.of(current));
-        when(sessionExercises.findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDesc(
+        when(sessionExercises.findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualAndSetLogsCompletedTrueOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDescIdDesc(
                 7L, 33L, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL, WorkoutSessionStatus.COMPLETED, 22L, LocalDate.of(2026, 11, 13)))
                 .thenReturn(Optional.of(previous));
 
@@ -86,7 +86,7 @@ class WorkoutSessionExerciseServiceTest {
         assertThat(response.sessionDate()).isEqualTo(LocalDate.of(2026, 11, 10));
         assertThat(response.sets()).extracting(PreviousExercisePerformanceResponse.PreviousSetResponse::setNumber)
                 .containsExactly(1, 2);
-        verify(sessionExercises).findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDesc(
+        verify(sessionExercises).findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualAndSetLogsCompletedTrueOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDescIdDesc(
                 7L, 33L, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL, WorkoutSessionStatus.COMPLETED, 22L, LocalDate.of(2026, 11, 13));
     }
 
