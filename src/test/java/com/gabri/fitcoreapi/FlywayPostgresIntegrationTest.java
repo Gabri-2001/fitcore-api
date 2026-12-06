@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(50, version);
+        assertEquals(51, version);
     }
 
     @Autowired
@@ -526,6 +526,74 @@ class FlywayPostgresIntegrationTest {
                 com.gabri.fitcoreapi.workout.domain.WorkoutSessionStatus.COMPLETED,-1L,date.plusDays(2)).orElseThrow();
         assertEquals(sessionId,previous.getWorkoutSession().getId());
         org.junit.jupiter.api.Assertions.assertNotEquals(skippedId,previous.getWorkoutSession().getId());
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.TemplateEquipmentResolver equipmentResolver;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void resolvesSecondVersionWithExplicitEquipmentAndPreservesOriginalDefinitions() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        long options=0;
+        var distinct=new java.util.HashSet<String>();
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            String key="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            var v1=templateRepository.findByCodeAndVersion(key,1).orElseThrow();
+            var v2=templateRepository.findByCodeAndVersion(key,2).orElseThrow();
+            assertEquals(v1.getPlannedPrimarySets(),v2.getPlannedPrimarySets(),key);
+            assertEquals(v1.getOrderedSteps().size(),v2.getOrderedSteps().size(),key);
+            assertEquals(v1.getCircuits().size(),v2.getCircuits().size(),key);
+            assertEquals(v1.getCardioBlocks().size(),v2.getCardioBlocks().size(),key);
+            for(var original:v1.getExercises()) {
+                var copy=v2.getExercises().stream().filter(e->e.getExerciseOrder()==original.getExerciseOrder()
+                        &&e.getOptionOrder()==original.getOptionOrder()).findFirst().orElseThrow();
+                assertEquals(original.getVariant().getCode(),copy.getVariant().getCode());
+                assertEquals(original.getPrescription().getTargetMin(),copy.getPrescription().getTargetMin());
+                assertEquals(original.getPrescription().getTargetMax(),copy.getPrescription().getTargetMax());
+                assertEquals(original.getPrescription().getSets(),copy.getPrescription().getSets());
+                assertEquals(original.getPrescription().getCountingMode(),copy.getPrescription().getCountingMode());
+                assertEquals(original.getPrescription().getRestSeconds(),copy.getPrescription().getRestSeconds());
+            }
+            options+=v2.getExercises().size();
+            v2.getExercises().forEach(e->distinct.add(e.getVariant().getCode()));
+            var result=equipmentResolver.resolve(key,2,all);
+            org.junit.jupiter.api.Assertions.assertTrue(result.fullyAvailable(),key);
+            for(var step:result.steps()) {
+                if(step.cardio()==null) {
+                    assertEquals(1,step.selected().optionOrder());
+                    org.junit.jupiter.api.Assertions.assertTrue(step.options().stream().allMatch(o->
+                        o.status()==com.gabri.fitcoreapi.workout.service.TemplateEquipmentResolver.Status.AVAILABLE),key);
+                }
+            }
+        }
+        assertEquals(101L,options);
+        assertEquals(45,distinct.size());
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.DUMBBELLS,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var full=equipmentResolver.resolve("fitcore-beginner-full-body",2,home);
+        org.junit.jupiter.api.Assertions.assertFalse(full.fullyAvailable());
+        assertEquals("airSquatBodyweight",full.steps().get(0).selected().variantCode());
+        assertEquals("pushUpKneesBodyweight",full.steps().get(1).selected().variantCode());
+        assertEquals(java.util.List.of(3,4,5),full.blockedOrders());
+        home.add(com.gabri.fitcoreapi.workout.domain.TemplateCapability.INCLINE_BENCH);
+        var withBench=equipmentResolver.resolve("fitcore-beginner-full-body",2,home);
+        assertEquals("oneArmDumbbellRowChestSupportedIncline",withBench.steps().get(4).selected().variantCode());
+        assertEquals("PER_SIDE",withBench.steps().get(4).selected().dose().countingMode());
+        assertEquals(java.util.List.of(3,4),withBench.blockedOrders());
+        var body=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var conditioning=equipmentResolver.resolve("fitcore-beginner-conditioning",2,body);
+        org.junit.jupiter.api.Assertions.assertTrue(conditioning.fullyAvailable());
+        assertEquals(2,conditioning.circuits().getFirst().rounds());
+        assertEquals(java.util.List.of(4),equipmentResolver.resolve("fitcore-beginner-mobility",2,body).blockedOrders());
+        var walk=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.SAFE_WALKING_SURFACE);
+        org.junit.jupiter.api.Assertions.assertTrue(equipmentResolver.resolve("fitcore-beginner-cardio",2,walk).fullyAvailable());
+        var mixed=equipmentResolver.resolve("fitcore-beginner-mixed",2,walk);
+        org.junit.jupiter.api.Assertions.assertTrue(mixed.blockedOrders().containsAll(java.util.List.of(5,6)));
+        org.junit.jupiter.api.Assertions.assertTrue(equipmentResolver.resolve("fitcore-beginner-rest",2,java.util.Set.of()).fullyAvailable());
+        org.junit.jupiter.api.Assertions.assertFalse(equipmentResolver.resolve("fitcore-beginner-cardio",2,java.util.Set.of()).fullyAvailable());
     }
 
     @Test
