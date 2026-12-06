@@ -1198,38 +1198,40 @@
     </form>
 </dialog>
 <dialog id="plan-targets-dialog" class="compact-dialog plan-targets-dialog" aria-labelledby="plan-targets-title">
-    <form id="plan-targets-form">
-        <div class="dialog-heading">
-            <div><p class="eyebrow">PLANIFICACIÓN</p><h2 id="plan-targets-title">Objetivos de la serie</h2>
-                <p id="plan-targets-exercise-name"></p></div>
-            <button type="button" class="icon-button" data-close-plan-targets aria-label="Cerrar">×</button>
-        </div>
-        <div class="plan-targets-body">
-            <p>Define un objetivo fijo dejando el máximo vacío, o indica un rango. El valor inferior también se puede ajustar desde el editor.</p>
-            <div class="plan-targets-fields">
-                <label><span id="plan-targets-min-label">Repeticiones mínimas</span><input id="plan-targets-min" required></label>
-                <label><span id="plan-targets-max-label">Repeticiones máximas (opcional)</span><input id="plan-targets-max"></label>
-            </div>
-            <div id="plan-targets-counting-fields" class="plan-targets-rir" hidden>
-                <label>Modo de conteo<select id="plan-targets-counting-mode">
-                    <option value="TOTAL">Total de la serie</option>
-                    <option value="PER_SIDE">Por lado (izquierdo y derecho)</option>
-                </select></label>
-                <p>Por lado: misma cantidad y carga en cada lado, realizados de forma consecutiva o alterna. Una serie incluye ambos lados.</p>
-            </div>
-            <div id="plan-targets-rir-fields" class="plan-targets-rir">
-                <p><strong>RIR objetivo (opcional)</strong> · Repeticiones que se recomienda dejar en reserva, no el esfuerzo realmente registrado.</p>
-                <div class="plan-targets-fields">
-                    <label>RIR mínimo<input id="plan-targets-rir-min" type="number" min="0" max="10" step="1"></label>
-                    <label>RIR máximo<input id="plan-targets-rir-max" type="number" min="0" max="10" step="1"></label>
+    <form id="plan-targets-form" novalidate>
+        <div class="dialog-heading compact"><div><p class="eyebrow">PLANIFICACIÓN · OBJETIVOS</p><h2 id="plan-targets-title">Objetivos de la serie</h2><p id="plan-targets-exercise-name"></p></div>
+        <button type="button" class="icon-button" data-close-plan-targets aria-label="Cerrar">×</button></div>
+        <div class="target-modal-body">
+            <section class="target-modal-column target-main-column">
+                <h3 id="plan-targets-main-title">Repeticiones</h3>
+                <label>Tipo de objetivo<select id="plan-targets-mode"><option value="fixed">Fijo</option><option value="range">Rango</option></select></label>
+                <div class="target-config-panel">
+                    <div class="target-number-field" id="plan-targets-min-field"><label for="plan-targets-min" id="plan-targets-min-label">Repeticiones mínimas</label><div class="target-number-stepper"><button type="button" data-target-field="plan-targets-min" data-target-step="-1" aria-label="Reducir repeticiones mínimas">−</button><input id="plan-targets-min" type="number" inputmode="numeric" min="1"  step="1" autocomplete="off" aria-label="Repeticiones mínimas"><button type="button" data-target-field="plan-targets-min" data-target-step="1" aria-label="Aumentar repeticiones mínimas">＋</button><button type="button" data-target-field="plan-targets-min" data-target-wheel aria-label="Seleccionar repeticiones mínimas con rueda" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div></div>
+                    <div class="target-presets"><button type="button" data-target-field="plan-targets-min" data-target-preset="6" aria-pressed="false">6</button><button type="button" data-target-field="plan-targets-min" data-target-preset="8" aria-pressed="false">8</button><button type="button" data-target-field="plan-targets-min" data-target-preset="10" aria-pressed="false">10</button><button type="button" data-target-field="plan-targets-min" data-target-preset="12" aria-pressed="false">12</button><button type="button" data-target-field="plan-targets-min" data-target-preset="15" aria-pressed="false">15</button></div>
+                    <div class="target-number-field" id="plan-targets-max-field"><label for="plan-targets-max" id="plan-targets-max-label">Repeticiones máximas</label><div class="target-number-stepper"><button type="button" data-target-field="plan-targets-max" data-target-step="-1" aria-label="Reducir repeticiones máximas">−</button><input id="plan-targets-max" type="number" inputmode="numeric" min="1"  step="1" autocomplete="off" aria-label="Repeticiones máximas"><button type="button" data-target-field="plan-targets-max" data-target-step="1" aria-label="Aumentar repeticiones máximas">＋</button><button type="button" data-target-field="plan-targets-max" data-target-wheel aria-label="Seleccionar repeticiones máximas con rueda" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button></div></div>
                 </div>
-            </div>
-            <p id="plan-targets-error" role="alert"></p>
+                <div id="plan-targets-counting-fields" hidden>
+                    <label>Modo de conteo<select id="plan-targets-counting-mode"><option value="TOTAL">Total de la serie</option><option value="PER_SIDE">Por lado (izquierdo y derecho)</option></select></label>
+                    <p class="target-note">Por lado: misma cantidad y carga en ambos lados; una serie incluye los dos.</p>
+                </div>
+            </section>
+            <section class="target-modal-column target-rir-column" id="plan-targets-rir-fields">
+                <label class="target-toggle"><span><strong>RIR objetivo</strong><small>Opcional · repeticiones en reserva</small></span><input id="plan-targets-rir-enabled" type="checkbox" role="switch"></label>
+                <div id="plan-targets-rir-controls" class="target-rir-controls">
+                    <label>Tipo de objetivo<select id="plan-targets-rir-mode"><option value="fixed">Fijo</option><option value="range">Rango</option></select></label>
+                    <div class="target-config-panel">
+                        <div class="target-number-field" id="plan-targets-rir-min-field"><label for="plan-targets-rir-min" id="plan-targets-rir-min-label">RIR mínimo</label><div class="target-number-stepper"><button type="button" data-target-field="plan-targets-rir-min" data-target-step="-1" aria-label="Reducir rir mínimo">−</button><input id="plan-targets-rir-min" type="number" inputmode="numeric" min="0" max="10" step="1" autocomplete="off" aria-label="RIR mínimo"><button type="button" data-target-field="plan-targets-rir-min" data-target-step="1" aria-label="Aumentar rir mínimo">＋</button></div></div>
+                        <div class="target-presets"><button type="button" data-target-field="plan-targets-rir-min" data-target-preset="0" aria-pressed="false">0</button><button type="button" data-target-field="plan-targets-rir-min" data-target-preset="1" aria-pressed="false">1</button><button type="button" data-target-field="plan-targets-rir-min" data-target-preset="2" aria-pressed="false">2</button><button type="button" data-target-field="plan-targets-rir-min" data-target-preset="3" aria-pressed="false">3</button><button type="button" data-target-field="plan-targets-rir-min" data-target-preset="4" aria-pressed="false">4</button></div>
+                        <div class="target-number-field" id="plan-targets-rir-max-field"><label for="plan-targets-rir-max" id="plan-targets-rir-max-label">RIR máximo</label><div class="target-number-stepper"><button type="button" data-target-field="plan-targets-rir-max" data-target-step="-1" aria-label="Reducir rir máximo">−</button><input id="plan-targets-rir-max" type="number" inputmode="numeric" min="0" max="10" step="1" autocomplete="off" aria-label="RIR máximo"><button type="button" data-target-field="plan-targets-rir-max" data-target-step="1" aria-label="Aumentar rir máximo">＋</button></div></div>
+                    </div>
+                </div>
+                <p class="target-note">RIR: repeticiones que debes dejar en reserva al terminar la serie. Es un objetivo, no el esfuerzo realmente registrado.</p>
+            </section>
+            <section class="target-modal-column target-time-note"><h3>Objetivos por tiempo</h3><p class="target-note">Ajusta los tiempos con la rueda o escribe los dígitos en formato HH:MM:SS. El RIR no se utiliza en objetivos de duración.</p></section>
         </div>
-        <div class="dialog-actions">
-            <button type="button" class="button button-secondary" data-close-plan-targets>Cancelar</button>
-            <button type="submit" class="button button-primary">Guardar objetivos</button>
-        </div>
+        <div class="target-summary"><div><small>OBJETIVO POR SERIE</small><strong id="plan-targets-summary-value">—</strong></div><div class="target-summary-effort"><small>RIR OBJETIVO</small><strong id="plan-targets-summary-rir">Sin definir</strong></div></div>
+        <div class="dialog-actions target-modal-actions"><p id="plan-targets-error" role="alert"></p><button type="button" class="button button-secondary" data-close-plan-targets>Cancelar</button>
+        <button id="plan-targets-save" type="submit" class="button button-primary">Guardar objetivos</button></div>
     </form>
 </dialog>
 <dialog id="session-muscle-dialog" class="muscle-dialog">

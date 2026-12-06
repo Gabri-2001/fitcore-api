@@ -59,7 +59,7 @@ test('editor lifecycle, shared drag, explicit empty arrays and session guard are
  const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
  assert.ok(html.indexOf('plan-cardio.js')<html.indexOf('src="./app.js"'));
  assert.match(html,/id="plan-cardio-dialog"/);
- for(const method of ['ordered','serialize','append','remove','moveSection','reorderSection','copyBlocks','classification','durationLabel'])assert.ok(app.includes('FitCorePlanCardio.'+method+'('));
+ for(const method of ['serialize','append','remove','moveSection','reorderSection','copyBlocks','classification','durationLabel'])assert.ok(app.includes('FitCorePlanCardio.'+method+'('));
  assert.match(app,/data-plan-step/);assert.match(app,/linkedDay\.cardioBlocks\?\.length/);
  assert.deepEqual(cardio.serialize({exercises:[]},e=>e),{exercises:[],cardioBlocks:[]});
 });

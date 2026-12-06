@@ -801,7 +801,7 @@ function renderPlanDays() {
                 ${sections.exercise?`<div class="plan-exercise-table">
                     <div class="plan-exercise-columns" aria-hidden="true">
                         <span>Ejercicio</span><span>Series</span>
-                        <span>Reps / Objetivo</span><span>Descanso</span><span>Acciones</span>
+                        <span>Reps / Tiempo</span><span>RIR objetivo</span><span>Descanso</span><span>Acciones</span>
                     </div>
                     <div class="day-exercises" data-plan-section="exercise">${day.exercises.length
                         ? day.exercises.map((exercise,index)=>exerciseEditor(exercise,index,index)).join('')
@@ -1176,7 +1176,7 @@ function suppressClickAfterPlanDrag(event) {
 
 // Delegate to the same mask in the plan editor and the add-exercise dialog.
 function bindPlanDurationMask() {
-    const selector='[data-exercise-durationSeconds], #plan-picker-duration, #plan-cardio-min, #plan-cardio-max';
+    const selector='[data-exercise-durationSeconds]:not([type=hidden]), #plan-picker-duration, #plan-cardio-min, #plan-cardio-max, .target-time-input';
     const matches=event=>event.target?.matches?.(selector);
     function notify(input) {
         const valid=FitCoreDurationInput.isValidGoal(FitCoreDurationInput.parse(input.value));
@@ -1185,7 +1185,7 @@ function bindPlanDurationMask() {
         if(input.matches('[data-exercise-durationSeconds]')){
             syncPlanEditor();
             if(valid)refreshPlanSessionSummary();
-        }
+        }else if(input.classList.contains('target-time-input'))updatePlanTargetControls(false);
     }
     document.addEventListener('focusin',event=>{
         if(matches(event))FitCoreDurationInput.beginEdit(event.target);
@@ -1333,7 +1333,20 @@ function exerciseEditor(exercise, index, stepIndex=index) {
         : 'Elige una configuración del catálogo';
     const thumb = base ? exerciseThumb(base, 'plan-exercise-thumb') : '<span class="plan-exercise-thumb thumb-placeholder">FC</span>';
     const menuId = `plan-exercise-actions-${state.selectedPlanDayIndex}-${index}`;
-    const targetLabel=FitCorePlanTargets.label(exercise,exerciseDefaultUnit(exercise.exerciseVariantCode)==='SECONDS',FitCoreDurationInput.format);
+    const timed=exerciseDefaultUnit(exercise.exerciseVariantCode)==='SECONDS';
+    const target=FitCorePlanTargets.display(exercise,timed,FitCoreDurationInput.format);
+    const quickTarget=target.range
+        ? '<div class="plan-target-cell"><input type="hidden" '+(timed?'data-exercise-durationSeconds':'data-exercise-reps')+
+          ' value="'+escapeHtml(String(timed?FitCoreDurationInput.format(exercise.targetDurationSeconds):exercise.reps))+'">'+
+          '<button type="button" class="plan-target-trigger is-defined" data-edit-plan-target="target" aria-haspopup="dialog" aria-label="Editar rango de '+(timed?'duración':'repeticiones')+'">'+
+          '<strong>'+escapeHtml(target.target)+'</strong><span aria-hidden="true">⌄</span></button>'+
+          (target.perSide?'<small>Por lado</small>':'')+'</div>'
+        : '<div class="plan-target-cell">'+(timed?planTimedStepper(exercise.targetDurationSeconds??45):planStepper('reps',exercise.reps||10,1,'','repeticiones'))+
+          (target.perSide?'<small>Por lado</small>':'')+'</div>';
+    const quickRir=timed?'<div class="plan-rir-cell"><span class="plan-rir-na" aria-label="RIR no aplicable">—</span></div>':
+        '<div class="plan-rir-cell"><button type="button" class="plan-target-trigger'+(target.rir==='—'?'':' is-defined')+
+        '" data-edit-plan-target="rir" aria-haspopup="dialog" aria-label="Configurar RIR objetivo: '+escapeHtml(target.rir)+'">'+
+        '<strong>'+escapeHtml(target.rir)+'</strong><span aria-hidden="true">⌄</span></button></div>';
     return `<div class="exercise-editor plan-activity-row" data-exercise="${index}" data-plan-step="${stepIndex}">
 
 <div class="plan-order-controls" aria-label="Reordenar ejercicio">
@@ -1344,11 +1357,10 @@ function exerciseEditor(exercise, index, stepIndex=index) {
         ⠿
     </span>
 <button type="button" data-move="-1" aria-label="Subir ejercicio">↑</button><button type="button" data-move="1" aria-label="Bajar ejercicio">↓</button></div>
-        <div class="plan-exercise-identity">${thumb}<div><input data-exercise-code type="hidden" value="${escapeHtml(exercise.exerciseVariantCode || '')}"><strong class="plan-exercise-name">${escapeHtml(title)}</strong><small>${escapeHtml(details)}</small>${targetLabel?`<small class="plan-target-hint">Objetivo: ${escapeHtml(targetLabel)}</small>`:""}</div></div>
+        <div class="plan-exercise-identity">${thumb}<div><input data-exercise-code type="hidden" value="${escapeHtml(exercise.exerciseVariantCode || '')}"><strong class="plan-exercise-name">${escapeHtml(title)}</strong><small>${escapeHtml(details)}</small></div></div>
         ${planStepper('sets', exercise.sets || 3, 1, '', 'series')}
-        ${exerciseDefaultUnit(exercise.exerciseVariantCode)==='SECONDS'
-            ? planTimedStepper(exercise.targetDurationSeconds??45)
-            : planStepper('reps',exercise.reps||10,1,'','repeticiones')}
+        ${quickTarget}
+        ${quickRir}
         ${planRestPicker(exercise.restSeconds ?? 0)}
         <div class="plan-row-menu">
             <button class="plan-row-actions" type="button" data-plan-row-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" aria-label="Acciones para ${escapeHtml(title)}">•••</button>
@@ -1506,57 +1518,145 @@ async function removePlanCardio(day,index){
     renderPlanMode();
 }
 let planTargetsDraft=null;
-function openPlanTargetsDialog(dayIndex,exerciseIndex){
+const planTargetIds=['plan-targets-min','plan-targets-max','plan-targets-rir-min','plan-targets-rir-max'];
+function readPlanTarget(id){
+    const value=$(id).value.trim();
+    if(value==='')return null;
+    return planTargetsDraft?.timed&&id.startsWith('plan-targets-')&&!id.includes('-rir-')
+        ?FitCoreDurationInput.parse(value):Number(value);
+}
+function writePlanTarget(id,value){
+    const input=$(id);
+    input.value=planTargetsDraft?.timed&&!id.includes('-rir-')?FitCoreDurationInput.format(value):String(value);
+    FitCoreDurationInput.endEdit(input);
+    input.setCustomValidity('');
+}
+function planTargetLimits(id){
+    const rir=id.includes('-rir-'),isUpper=id.endsWith('-max');
+    const lowerId=rir?'plan-targets-rir-min':'plan-targets-min';
+    const lower=rir?0:1,upper=rir?10:planTargetsDraft?.timed?359999:2147483647;
+    const floor=isUpper?Math.max(lower,Math.min(upper,readPlanTarget(lowerId)??lower)):lower;
+    return {min:Number.isSafeInteger(floor)?floor:lower,max:upper};
+}
+function clampPlanTarget(id){
+    const value=readPlanTarget(id),{min,max}=planTargetLimits(id);
+    const next=FitCorePlanTargets.constrain(value,min,max);
+    if(next!==null)writePlanTarget(id,next);
+}
+function setPlanTargetNumber(id,value){
+    const {min,max}=planTargetLimits(id);
+    const next=FitCorePlanTargets.constrain(value,min,max);
+    if(next!==null)writePlanTarget(id,next);
+    updatePlanTargetControls(true);
+}
+function updatePlanTargetControls(reconcile=false){
+    if(!planTargetsDraft)return;
+    const {timed}=planTargetsDraft;
+    const range=$('plan-targets-mode').value==='range';
+    const rirEnabled=!timed&&$('plan-targets-rir-enabled').checked;
+    const rirRange=rirEnabled&&$('plan-targets-rir-mode').value==='range';
+    $('plan-targets-min-label').textContent=timed?(range?'Duración mínima':'Duración objetivo'):(range?'Repeticiones mínimas':'Repeticiones objetivo');
+    $('plan-targets-max-label').textContent=timed?'Duración máxima':'Repeticiones máximas';
+    $('plan-targets-rir-min-label').textContent=rirRange?'RIR mínimo':'RIR objetivo';
+    $('plan-targets-max-field').hidden=!range;
+    $('plan-targets-rir-max-field').hidden=!rirRange;
+    $('plan-targets-rir-controls').classList.toggle('is-off',!rirEnabled);
+    $('plan-targets-rir-mode').disabled=!rirEnabled;
+    for(const id of planTargetIds){
+        const input=$(id);
+        const enabled=id==='plan-targets-min'||(id==='plan-targets-max'&&range)||
+            (id==='plan-targets-rir-min'&&rirEnabled)||(id==='plan-targets-rir-max'&&rirRange);
+        input.disabled=!enabled;input.required=enabled;
+        const {min,max}=planTargetLimits(id);
+        if(input.type==='number'){input.min=String(min);input.max=String(max);}
+        if(enabled&&reconcile&&id.endsWith('-max')){
+            const current=readPlanTarget(id);
+            if(current===null||current<min)writePlanTarget(id,min);
+        }
+        const value=readPlanTarget(id);
+        input.setCustomValidity(!enabled||Number.isSafeInteger(value)&&value>=min&&value<=max?'':
+            id.includes('-rir-')?'Introduce un RIR válido entre '+min+' y '+max+'.':
+            id.endsWith('-max')?'El máximo no puede ser inferior al mínimo.':'Introduce un objetivo válido.');
+    }
+    $('plan-targets-dialog').querySelectorAll('[data-target-step],[data-target-preset],[data-target-wheel]').forEach(button=>{
+        const id=button.dataset.targetField,input=$(id),{min,max}=planTargetLimits(id);
+        const value=readPlanTarget(id);
+        const step=Number(button.dataset.targetStep);
+        const preset=Number(button.dataset.targetPreset);
+        button.disabled=input.disabled||('targetStep' in button.dataset&&(step<0?value<=min:value>=max))||
+            ('targetPreset' in button.dataset&&(preset<min||preset>max));
+        if('targetPreset' in button.dataset)button.setAttribute('aria-pressed',String(!input.disabled&&value===preset));
+    });
+    const low=readPlanTarget('plan-targets-min'),high=range?readPlanTarget('plan-targets-max'):low;
+    const rirLow=readPlanTarget('plan-targets-rir-min'),rirHigh=rirRange?readPlanTarget('plan-targets-rir-max'):rirLow;
+    const format=v=>timed?FitCoreDurationInput.format(v):String(v);
+    $('plan-targets-summary-value').textContent=Number.isSafeInteger(low)&&low>0&&Number.isSafeInteger(high)&&high>=low
+        ?format(low)+(range&&high!==low?'–'+format(high):'')+(timed?'':' reps')+
+            ($('plan-targets-counting-mode').value==='PER_SIDE'?' por lado':''):'—';
+    $('plan-targets-summary-rir').textContent=!rirEnabled?'Sin definir':
+        Number.isSafeInteger(rirLow)&&Number.isSafeInteger(rirHigh)&&rirHigh>=rirLow?String(rirLow)+(rirHigh!==rirLow?'–'+rirHigh:''):'—';
+    $('plan-targets-save').disabled=planTargetIds.some(id=>!$(id).disabled&&!$(id).checkValidity());
+}
+function openPlanTargetWheel(id){
+    if(!planTargetsDraft?.timed||!['plan-targets-min','plan-targets-max'].includes(id))return;
+    const input=$(id),{min}=planTargetLimits(id);
+    openRestWheelEditor({mode:'plan-targets',seconds:Math.max(min,readPlanTarget(id)??45),input,
+        exerciseName:$('plan-targets-exercise-name').textContent,
+        durationTitle:id.endsWith('-max')?'Duración máxima':$('plan-targets-min-label').textContent,minimum:min});
+}
+function openPlanTargetsDialog(dayIndex,exerciseIndex,quick=null){
     syncPlanEditor();
     const exercise=state.planDays[dayIndex]?.exercises[exerciseIndex];
     if(!exercise)return;
     const timed=exerciseDefaultUnit(exercise.exerciseVariantCode)==='SECONDS';
     planTargetsDraft={dayIndex,exerciseIndex,exercise,timed};
+    const dialog=$('plan-targets-dialog');
+    dialog.dataset.quick=quick||'';
+    dialog.classList.toggle('is-timed',timed);
+    $('plan-targets-title').textContent=quick==='rir'?'RIR objetivo':quick==='target'?(timed?'Duración objetivo':'Repeticiones objetivo'):'Objetivos de la serie';
     $('plan-targets-exercise-name').textContent=variantName(exercise.exerciseVariantCode);
-    $('plan-targets-min-label').textContent=timed?'Duración mínima (HH:MM:SS)':'Repeticiones mínimas';
-    $('plan-targets-max-label').textContent=timed?'Duración máxima (opcional)':'Repeticiones máximas (opcional)';
+    $('plan-targets-main-title').textContent=timed?'Duración':'Repeticiones';
     const low=timed?exercise.targetDurationSeconds:exercise.reps;
     const high=timed?exercise.targetDurationMaxSeconds:exercise.repsMax;
-    for(const [id,value] of [['plan-targets-min',low],['plan-targets-max',high]]){
+    $('plan-targets-mode').value=high==null?'fixed':'range';
+    for(const [id,value] of [['plan-targets-min',low??(timed?45:10)],['plan-targets-max',high??low??(timed?45:10)]]){
         const input=$(id);
         input.type=timed?'text':'number';
-        input.inputMode=timed?'text':'numeric';
-        input.min=timed?'':'1';
+        input.inputMode='numeric';
+        input.classList.toggle('target-time-input',timed);
         input.step=timed?'any':'1';
-        input.placeholder=timed?'00:00:00':'';
-        input.value=value==null?'':timed?FitCoreDurationInput.format(value):String(value);
-        input.setCustomValidity('');
+        input.maxLength=8;
+        writePlanTarget(id,value);
     }
     const variant=state.variants.find(v=>v.code===exercise.exerciseVariantCode);
     const supports=FitCorePlanTargets.supportsPerSide(variant)&&exercise.targetDistanceMeters==null;
     $('plan-targets-counting-fields').hidden=!supports;
     $('plan-targets-counting-mode').value=supports?(exercise.countingMode??'TOTAL'):'TOTAL';
     $('plan-targets-rir-fields').hidden=timed;
-    $('plan-targets-rir-min').disabled=timed;
-    $('plan-targets-rir-max').disabled=timed;
-    $('plan-targets-rir-min').value=timed?'':exercise.targetRirMin??'';
-    $('plan-targets-rir-max').value=timed?'':exercise.targetRirMax??'';
+    $('plan-targets-rir-enabled').checked=!timed&&exercise.targetRirMin!=null;
+    $('plan-targets-rir-mode').value=exercise.targetRirMin!==exercise.targetRirMax&&exercise.targetRirMax!=null?'range':'fixed';
+    writePlanTarget('plan-targets-rir-min',exercise.targetRirMin??2);
+    writePlanTarget('plan-targets-rir-max',exercise.targetRirMax??exercise.targetRirMin??3);
     $('plan-targets-error').textContent='';
-    $('plan-targets-dialog').showModal();
+    updatePlanTargetControls(true);
+    dialog.showModal();
 }
 function savePlanTargets(event){
     event.preventDefault();
     const draft=planTargetsDraft;
     if(!draft||state.planDays[draft.dayIndex]?.exercises[draft.exerciseIndex]!==draft.exercise)return;
     const {exercise,timed}=draft;
-    const read=id=>{
-        const text=$(id).value.trim();
-        return text===''?null:timed&&['plan-targets-min','plan-targets-max'].includes(id)
-            ?(FitCoreDurationInput.isValidGoal(FitCoreDurationInput.parse(text))?FitCoreDurationInput.parse(text):NaN)
-            :Number(text);
-    };
-    const low=read('plan-targets-min'),high=read('plan-targets-max');
+    updatePlanTargetControls(false);
+    const low=readPlanTarget('plan-targets-min'),high=$('plan-targets-mode').value==='range'?readPlanTarget('plan-targets-max'):null;
+    const rirEnabled=!timed&&$('plan-targets-rir-enabled').checked;
+    const rirLow=rirEnabled?readPlanTarget('plan-targets-rir-min'):null;
+    const rirHigh=rirEnabled?($('plan-targets-rir-mode').value==='range'?readPlanTarget('plan-targets-rir-max'):rirLow):null;
     const proposed={...exercise,reps:timed?null:low,targetDurationSeconds:timed?low:null,
         repsMax:timed?null:high,targetDurationMaxSeconds:timed?high:null,
-        countingMode:$('plan-targets-counting-mode').value,
-        targetRirMin:timed?null:read('plan-targets-rir-min'),targetRirMax:timed?null:read('plan-targets-rir-max')};
-    if(!FitCorePlanTargets.valid(proposed,timed)|| (proposed.countingMode==='PER_SIDE'&&!FitCorePlanTargets.supportsPerSide(state.variants.find(v=>v.code===exercise.exerciseVariantCode)))){
-        $('plan-targets-error').textContent='Revisa el rango: el máximo debe ser igual o mayor al mínimo. El RIR requiere dos valores entre 0 y 10.';
+        countingMode:$('plan-targets-counting-mode').value,targetRirMin:rirLow,targetRirMax:rirHigh};
+    if(planTargetIds.some(id=>!$(id).disabled&&!$(id).checkValidity())||
+       !FitCorePlanTargets.valid(proposed,timed)||(proposed.countingMode==='PER_SIDE'&&!FitCorePlanTargets.supportsPerSide(state.variants.find(v=>v.code===exercise.exerciseVariantCode)))){
+        $('plan-targets-error').textContent='Revisa los objetivos. El máximo debe ser igual o mayor al mínimo; el RIR admite valores de 0 a 10.';
         return;
     }
     Object.assign(exercise,proposed);
@@ -1564,6 +1664,7 @@ function savePlanTargets(event){
     renderPlanMode();
     toast('Objetivos actualizados. Guarda el plan para conservar los cambios.');
 }
+
 
 function closePlanRowMenus({restoreFocus = false} = {}) {
     document.querySelectorAll('.plan-row-action-menu:not([hidden])').forEach(menu => {
@@ -4748,11 +4849,12 @@ function updateRestWheelSelection(seconds, shouldScroll=false) {
 function openRestWheelEditor({mode,seconds,exerciseName='',input=null,durationTitle='',minimum=1}) {
     if(restWheelScrollFrame){cancelAnimationFrame(restWheelScrollFrame);restWheelScrollFrame=0;}
     restWheelContext={mode,input};
-    $('rest-settings-heading').textContent=mode==='plan-cardio'?durationTitle:'Temporizador de descanso';
-    $('rest-wheel-list').setAttribute('aria-label',mode==='plan-cardio'?'Duración de la actividad':'Duración del descanso');
+    const isTargetDuration=mode==='plan-cardio'||mode==='plan-targets';
+    $('rest-settings-heading').textContent=isTargetDuration?durationTitle:'Temporizador de descanso';
+    $('rest-wheel-list').setAttribute('aria-label',isTargetDuration?'Duración del objetivo':'Duración del descanso');
     $('rest-context-label').textContent=mode==='session'?'ENTRENAMIENTO':'PLANES';
     $('rest-exercise-name').textContent=exerciseName;
-    restWheelValues=mode==='plan-cardio'?FitCorePlanCardio.durationOptions(seconds,minimum):FitCoreRestWheel.options(Math.max(0,Number(seconds)||0));
+    restWheelValues=isTargetDuration?FitCorePlanCardio.durationOptions(seconds,minimum):FitCoreRestWheel.options(Math.max(0,Number(seconds)||0));
     $('rest-wheel-list').innerHTML=restWheelValues.map(value=>
         `<button type="button" role="option" tabindex="-1" class="rest-wheel-option"
              data-rest-wheel-value="${value}" aria-selected="false">${FitCoreRestWheel.label(value)}</button>`
@@ -4852,6 +4954,12 @@ async function saveRestSettings(event) {
     const restSeconds=restWheelSelected;
     if(!restWheelValues.includes(restSeconds))return;
     const context=restWheelContext;
+    if(context?.mode==='plan-targets'){
+        if(!context.input?.isConnected||!$('plan-targets-dialog').open)return;
+        setPlanTargetNumber(context.input.id,restSeconds);
+        $('rest-settings-dialog').close();
+        return;
+    }
     if(context?.mode==='plan-cardio'){
         if(!context.input?.isConnected||!$('plan-cardio-dialog').open)return;
         context.input.value=FitCoreDurationInput.format(restSeconds);
@@ -5612,6 +5720,12 @@ function bindEvents() {
             else if(event.target.closest('[data-delete-plan-cardio]'))void removePlanCardio(day,index);
             return;
         }
+        const quickTarget=event.target.closest('[data-edit-plan-target]');
+        if(quickTarget){
+            closePlanRowMenus();
+            openPlanTargetsDialog(dayIndex,Number(quickTarget.closest('.exercise-editor').dataset.exercise),quickTarget.dataset.editPlanTarget);
+            return;
+        }
         if(event.target.closest('[data-edit-plan-rest]')){
             openPlanRestEditor(event.target.closest('.exercise-editor'));
             return;
@@ -5873,6 +5987,22 @@ function bindEvents() {
 
     $('plan-advanced-config-form').addEventListener('submit', savePlanAdvancedConfig);
     $('plan-targets-form').addEventListener('submit',savePlanTargets);
+    for(const id of ['plan-targets-mode','plan-targets-rir-mode','plan-targets-rir-enabled','plan-targets-counting-mode'])
+        $(id).addEventListener('change',()=>updatePlanTargetControls(true));
+    for(const id of planTargetIds){
+        $(id).addEventListener('input',()=>{if(!$(id).classList.contains('target-time-input'))updatePlanTargetControls(false);});
+        $(id).addEventListener('change',()=>{clampPlanTarget(id);updatePlanTargetControls(true);});
+        $(id).addEventListener('blur',()=>{clampPlanTarget(id);updatePlanTargetControls(true);});
+    }
+    $('plan-targets-dialog').addEventListener('click',event=>{
+        const button=event.target.closest('[data-target-step],[data-target-preset],[data-target-wheel]');
+        if(!button||button.disabled)return;
+        const id=button.dataset.targetField;
+        if('targetWheel' in button.dataset){openPlanTargetWheel(id);return;}
+        const value='targetPreset' in button.dataset?Number(button.dataset.targetPreset):
+            (readPlanTarget(id)??planTargetLimits(id).min)+Number(button.dataset.targetStep);
+        setPlanTargetNumber(id,value);
+    });
     $('plan-cardio-form').addEventListener('submit',savePlanCardio);
     $('plan-cardio-duration-mode').addEventListener('change',updatePlanCardioDurationMode);
     $('plan-cardio-distance-enabled').addEventListener('change',updateCardioDistanceEnabled);

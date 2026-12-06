@@ -51,3 +51,36 @@ test('explicit paired sides preserve counting mode and reject incompatible dista
  targets.normalizeVariant(e,{laterality:'BILATERAL'});
  assert.equal(e.countingMode,'TOTAL');
 });
+
+test('range editing cannot cross bounds and RIR includes zero',()=>{
+ assert.deepEqual(targets.bounds(12,8,1,2147483647),{low:12,high:12});
+ assert.deepEqual(targets.bounds(4,2,0,10),{low:4,high:4});
+ assert.deepEqual(targets.bounds(0,0,0,10),{low:0,high:0});
+ assert.equal(targets.constrain(11,0,10),10);
+ assert.equal(targets.constrain(-1,0,10),0);
+ assert.equal(targets.constrain(1.5,1,10),null);
+ assert.equal(targets.constrain(null,1,10),null);
+ assert.equal(targets.constrain(30,60,359999),60);
+});
+test('table displays complete objectives, optional RIR and side indicator independently',()=>{
+ assert.deepEqual(targets.display({reps:8,repsMax:12,targetRirMin:0,targetRirMax:2,countingMode:'PER_SIDE'},false,duration.format),{target:'8–12',range:true,rir:'0–2',perSide:true});
+ assert.deepEqual(targets.display({reps:10},false,duration.format),{target:'10',range:false,rir:'—',perSide:false});
+ assert.equal(targets.display({reps:10,targetRirMin:2,targetRirMax:2},false,duration.format).rir,'2');
+ assert.equal(targets.display({targetDurationSeconds:20,targetDurationMaxSeconds:30},true,duration.format).target,'00:00:20–00:00:30');
+});
+test('full and compact targets use the same draft, range validation and existing time wheel',()=>{
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8'),css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+ const row=app.slice(app.indexOf('function exerciseEditor('),app.indexOf('function cardioEditor('));
+ assert.doesNotMatch(row,/plan-target-hint|targetLabel/);
+ assert.match(row,/data-edit-plan-target="target"/);assert.match(row,/data-edit-plan-target="rir"/);
+ assert.match(row,/data-exercise-durationSeconds/);assert.match(row,/data-exercise-reps/);
+ assert.match(app,/<span>Reps \/ Tiempo<\/span><span>RIR objetivo<\/span>/);
+ assert.match(app,/input\.min=String\(min\)/);
+ assert.match(app,/updatePlanTargetControls\(true\)/);
+ assert.match(app,/mode:'plan-targets',seconds:/);
+ assert.match(app,/context\?\.mode==='plan-targets'/);
+ assert.match(html,/id="plan-targets-rir-enabled"/);
+ assert.match(html,/id="plan-targets-mode"/);
+ assert.match(css,/#plan-targets-dialog\[open\].*height:560px/);
+ assert.match(css,/#plan-targets-rir-enabled.*min-height:24px;max-height:24px/);
+});

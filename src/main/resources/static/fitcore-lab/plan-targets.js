@@ -46,7 +46,28 @@
             targetDistanceMeters:null,repsMax:null,targetDurationMaxSeconds:null,
             targetRirMin:null,targetRirMax:null,countingMode:'TOTAL'});
     }
-    const api=Object.freeze({extensions,valid,label,switchUnit,supportsPerSide,normalizeVariant,multiplier});
+    // Preserve exact legacy values; constrain only a deliberate edit.
+    function constrain(value,min,max){
+        if(!Number.isSafeInteger(value)||!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||min>max)return null;
+        return Math.max(min,Math.min(max,value));
+    }
+    function bounds(low,high,min,max){
+        const lower=constrain(low,min,max);
+        if(lower===null)return null;
+        const upper=constrain(high,lower,max);
+        return upper===null?null:{low:lower,high:upper};
+    }
+    function display(e,timed,formatTime){
+        const low=timed?e.targetDurationSeconds:e.reps;
+        const high=timed?e.targetDurationMaxSeconds:e.repsMax;
+        const range=high!=null;
+        const format=timed?formatTime:String;
+        const rir=e.targetRirMin==null?'—':String(e.targetRirMin)+
+            (e.targetRirMax!=null&&e.targetRirMax!==e.targetRirMin?'–'+e.targetRirMax:'');
+        return {target:positive(low)?format(low)+(range&&high!==low?'–'+format(high):''):'—',
+            range,rir:timed?'—':rir,perSide:e.countingMode==='PER_SIDE'};
+    }
+    const api=Object.freeze({extensions,valid,label,switchUnit,supportsPerSide,normalizeVariant,multiplier,constrain,bounds,display});
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     root.FitCorePlanTargets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
