@@ -2471,8 +2471,11 @@ class FlywayPostgresIntegrationTest {
         assertEquals("fitcore-beginner-week-conditioning",original.getSourceWeekTemplateCode());
         assertEquals(date,original.getCycleAnchorDate());
         assertEquals(java.util.List.of(1,3,5),original.getWorkoutDays().stream().map(d->d.getWeekPosition()).sorted().toList());
+        // Simulate the normal deferred constraint mode of a new write transaction.
+        jdbcTemplate.execute("SET CONSTRAINTS ALL DEFERRED");
         var duplicate=generatedPlanService.duplicateWorkoutPlan(userId,id,"Copy",date.plusDays(2));
         templateEntityManager.flush();
+        jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");
         assertEquals(date.plusDays(2),duplicate.getCycleAnchorDate());
         assertEquals(java.util.List.of(1,3,5),duplicate.getWorkoutDays().stream().map(d->d.getWeekPosition()).toList());
         assertEquals(8L,duplicate.getWorkoutDays().getFirst().getPlannedExerciseSets());
