@@ -20,6 +20,8 @@ public class WorkoutSessionExerciseResponse {
     private String notes;
     private com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode;
     public com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
+    private Long circuitId;
+    public Long getCircuitId() { return circuitId; }
     private Integer plannedExerciseOrder;
     private Integer plannedSets;
     private BigDecimal plannedDistanceMeters;
@@ -74,6 +76,7 @@ public class WorkoutSessionExerciseResponse {
                 sessionExercise.getEstimatedCaloriesBurned(),
                 sessionExercise.getNotes()
         );
+        response.circuitId = sessionExercise.getCircuit()==null?null:sessionExercise.getCircuit().getId();
         response.countingMode = sessionExercise.getCountingMode();
         response.plannedExerciseOrder = sessionExercise.getPlannedExerciseOrder();
         response.plannedSets = sessionExercise.getPlannedSets();

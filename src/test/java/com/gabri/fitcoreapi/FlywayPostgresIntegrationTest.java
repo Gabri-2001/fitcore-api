@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(48, version);
+        assertEquals(49, version);
     }
 
     @Autowired
@@ -422,6 +422,24 @@ class FlywayPostgresIntegrationTest {
                 """,Integer.class,id));
         org.junit.jupiter.api.Assertions.assertNull(restored.progress().next().log().getReps());
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,()->loaded.complete(java.time.Instant.now()));
+        var skipped=restored.progress().next().log();
+        skipped.skipCircuitStation(java.time.Instant.now());
+        skipped.getWorkoutSessionExercise().synchronizeSetSummary();
+        templateEntityManager.flush();
+        templateEntityManager.clear();
+        var after=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,id).getCircuits().getFirst();
+        assertEquals(1L,after.progress().performed());
+        assertEquals(1L,after.progress().skipped());
+        assertEquals(2,after.progress().next().round());
+        assertEquals(1,after.progress().next().station());
+        assertEquals(0,after.getStations().getLast().getPerformedSets());
+        org.junit.jupiter.api.Assertions.assertNotNull(after.sequence().get(1).log().getCircuitResolvedAt());
+        org.junit.jupiter.api.Assertions.assertNull(after.sequence().get(1).log().getReps());
+        assertEquals(6,jdbcTemplate.queryForObject("""
+                select count(*) from exercise_set_logs l
+                join workout_session_exercises e on e.id=l.workout_session_exercise_id
+                where e.workout_session_id=?
+                """,Integer.class,id));
     }
 
     @Test

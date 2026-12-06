@@ -12,6 +12,8 @@ public class CreateWorkoutSessionRequest {
 
     private Long workoutDayId;
     private Boolean supportsSessionCardio;
+    private Boolean supportsSessionCircuits;
+    public boolean isSupportsSessionCircuits() { return Boolean.TRUE.equals(supportsSessionCircuits); }
 
     public boolean isSupportsSessionCardio() { return Boolean.TRUE.equals(supportsSessionCardio); }
 

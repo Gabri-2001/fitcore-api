@@ -52,8 +52,8 @@ public class WorkoutSessionCircuit extends BaseEntity {
     }
 
     public record StationRound(int round, int station, int exerciseOrder, ExerciseSetLog log, int restAfterSeconds) {}
-    public record Progress(long total, long performed, StationRound next) {
-        public boolean completed() { return total > 0 && performed == total; }
+    public record Progress(long total, long performed, long skipped, StationRound next) {
+        public boolean completed() { return total > 0 && performed + skipped == total; }
     }
 
     public List<WorkoutSessionExercise> getStations() {
@@ -101,7 +101,8 @@ public class WorkoutSessionCircuit extends BaseEntity {
     public Progress progress() {
         var sequence=sequence();
         return new Progress(sequence.size(),sequence.stream().filter(s->s.log().isCompleted()).count(),
-                sequence.stream().filter(s->!s.log().isCompleted()).findFirst().orElse(null));
+                sequence.stream().filter(s->s.log().isCircuitSkipped()).count(),
+                sequence.stream().filter(s->!s.log().isCircuitResolved()).findFirst().orElse(null));
     }
 
     public WorkoutSession getWorkoutSession() { return workoutSession; }

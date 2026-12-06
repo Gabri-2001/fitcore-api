@@ -18,6 +18,8 @@ import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 import com.gabri.fitcoreapi.workout.dto.RecordSessionCardioRequest;
+import com.gabri.fitcoreapi.workout.dto.RecordCircuitStationRequest;
+import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCircuitResponse;
 import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCardioBlockResponse;
 import com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest;
 
@@ -41,7 +43,14 @@ public class WorkoutSessionController {
     ) {
         // Requests from older clients keep the original service entry point.
         // The new type-aware path is used only when the user supplies a choice.
-        WorkoutSession workoutSession = request.isSupportsSessionCardio()
+        WorkoutSession workoutSession = request.isSupportsSessionCircuits()
+                ? workoutSessionService.createWorkoutSession(
+                        userId, request.getWorkoutDayId(), request.getSessionDate(),
+                        request.getSessionCategory(), request.getSessionIntensity(),
+                        request.getDurationMinutes(), request.getNotes(),
+                        request.getEstimatedTotalCaloriesBurned(), request.getTrainingDayType(),
+                        request.isTrainingDayTypeManual(),request.isSupportsSessionCardio(),true)
+                : request.isSupportsSessionCardio()
                 ? workoutSessionService.createWorkoutSession(
                         userId, request.getWorkoutDayId(), request.getSessionDate(),
                         request.getSessionCategory(), request.getSessionIntensity(),
@@ -70,11 +79,38 @@ public class WorkoutSessionController {
     @PostMapping("/{workoutSessionId}/import-planned-exercises")
     public WorkoutSessionResponse importPlannedExercises(
             @PathVariable Long userId, @PathVariable Long workoutSessionId,
-            @RequestParam(defaultValue = "false") boolean supportsSessionCardio
+            @RequestParam(defaultValue = "false") boolean supportsSessionCardio,
+            @RequestParam(defaultValue = "false") boolean supportsSessionCircuits
     ) {
-        return WorkoutSessionResponse.from(supportsSessionCardio
+        return WorkoutSessionResponse.from(supportsSessionCircuits
+                ? workoutSessionService.importPlannedExercises(userId,workoutSessionId,supportsSessionCardio,true)
+                : supportsSessionCardio
                 ? workoutSessionService.importPlannedExercises(userId, workoutSessionId, true)
                 : workoutSessionService.importPlannedExercises(userId, workoutSessionId));
+    }
+
+    @GetMapping("/{workoutSessionId}/circuits")
+    public List<WorkoutSessionCircuitResponse> listCircuits(@PathVariable Long userId,@PathVariable Long workoutSessionId) {
+        return workoutSessionService.listCircuits(userId,workoutSessionId);
+    }
+
+    @PutMapping("/{workoutSessionId}/circuits/{circuitId}/rounds/{round}/stations/{station}/result")
+    public WorkoutSessionCircuitResponse recordCircuitStation(@PathVariable Long userId,@PathVariable Long workoutSessionId,
+            @PathVariable Long circuitId,@PathVariable int round,@PathVariable int station,
+            @Valid @RequestBody RecordCircuitStationRequest request) {
+        return workoutSessionService.recordCircuitStation(userId,workoutSessionId,circuitId,round,station,request);
+    }
+
+    @PutMapping("/{workoutSessionId}/circuits/{circuitId}/rounds/{round}/stations/{station}/skip")
+    public WorkoutSessionCircuitResponse skipCircuitStation(@PathVariable Long userId,@PathVariable Long workoutSessionId,
+            @PathVariable Long circuitId,@PathVariable int round,@PathVariable int station) {
+        return workoutSessionService.skipCircuitStation(userId,workoutSessionId,circuitId,round,station);
+    }
+
+    @PutMapping("/{workoutSessionId}/circuits/{circuitId}/skip-remaining")
+    public WorkoutSessionCircuitResponse skipRemainingCircuit(@PathVariable Long userId,@PathVariable Long workoutSessionId,
+            @PathVariable Long circuitId) {
+        return workoutSessionService.skipRemainingCircuit(userId,workoutSessionId,circuitId);
     }
 
     @GetMapping("/{workoutSessionId}/cardio-blocks")

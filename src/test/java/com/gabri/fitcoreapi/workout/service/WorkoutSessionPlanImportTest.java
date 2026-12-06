@@ -249,4 +249,86 @@ class WorkoutSessionPlanImportTest {
         assertEquals(20, b.getPlannedDurationSeconds());
         assertEquals(30, b.getPlannedDurationMaxSeconds());
     }
+
+    @Test
+    void importsMixedCircuitOnlyWithExplicitCapabilities() {
+        var day=day(21L);
+        day.addCardioBlock(cardio(1));
+        day.addWorkoutExercise(planned("a",2,1,8,null,0,"EXTERNAL_LOAD"));
+        day.addWorkoutExercise(planned("b",3,1,10,null,0,"BODYWEIGHT"));
+        day.addWorkoutExercise(planned("c",4,2,12,null,90,"EXTERNAL_LOAD"));
+        day.addCircuit("A",2,3,3,30,90,null);
+        when(users.findById(7L)).thenReturn(Optional.of(user));
+        when(user.getId()).thenReturn(7L);
+        when(entityManager.find(WorkoutDay.class,21L)).thenReturn(day);
+        when(sessions.save(any(WorkoutSession.class))).thenAnswer(i->i.getArgument(0));
+        assertThrows(BusinessRuleException.class,()->service.createWorkoutSession(7L,21L,LocalDate.now(),
+                WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,30,null,null,null,false,false,true));
+        var s=service.createWorkoutSession(7L,21L,LocalDate.now(),
+                WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,30,null,null,null,false,true,true);
+        assertEquals(1,s.getCardioBlocks().size());
+        assertEquals(1,s.getCircuits().size());
+        assertEquals(List.of(2,3,4),s.getSessionExercises().stream().map(WorkoutSessionExercise::getPlannedExerciseOrder).toList());
+        assertEquals(8,s.getSessionExercises().stream().mapToInt(e->e.getSetLogs().size()).sum());
+        assertTrue(s.getSessionExercises().stream().flatMap(e->e.getSetLogs().stream()).allMatch(l->l.getReps()==null));
+    }
+
+    @Test
+    void rejectsLegacySetMutationsForCircuitStations() {
+        var day=new WorkoutDay("Circuit",1,WorkoutDayType.MIXED);
+        day.addWorkoutExercise(planned("a",1,1,8,null,0,"EXTERNAL_LOAD"));
+        day.addWorkoutExercise(planned("b",2,1,10,null,0,"BODYWEIGHT"));
+        day.addCircuit("A",1,2,2,30,90,null);
+        var s=new WorkoutSession(LocalDate.now(),WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,30,null,null);
+        s.setWorkoutDay(day);
+        var station=s.addCircuit(day.getCircuits().getFirst()).getStations().getFirst();
+        var exercises=mock(com.gabri.fitcoreapi.workout.repository.WorkoutSessionExerciseRepository.class);
+        var logs=mock(com.gabri.fitcoreapi.workout.repository.ExerciseSetLogRepository.class);
+        when(exercises.findByIdAndWorkoutSessionUserId(12L,7L)).thenReturn(Optional.of(station));
+        var legacy=new ExerciseSetLogService(exercises,logs);
+        assertThrows(BusinessRuleException.class,()->legacy.create(7L,12L,3,null,10,null,null,true,null));
+        assertThrows(BusinessRuleException.class,()->legacy.update(7L,12L,1L,2,null,10,null,null,true,null));
+        assertThrows(BusinessRuleException.class,()->legacy.delete(7L,12L,1L));
+        verifyNoInteractions(logs);
+        assertEquals(2,station.getSetLogs().size());
+    }
+
+    @Test
+    void circuitRecordingIsOrderedRepeatableAndOmissionsNeverCountAsPerformed() {
+        var day=new WorkoutDay("Circuit",1,WorkoutDayType.MIXED);
+        var a=planned("a",1,1,8,null,0,"EXTERNAL_LOAD");
+        var b=planned("b",2,1,10,null,0,"BODYWEIGHT");
+        var exercise=mock(com.gabri.fitcoreapi.exercise.domain.Exercise.class);
+        when(a.getExerciseVariant().getExercise()).thenReturn(exercise);
+        day.addWorkoutExercise(a);day.addWorkoutExercise(b);
+        day.addCircuit("A",1,2,2,30,90,null);
+        var s=new WorkoutSession(LocalDate.now(),WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,30,null,null);
+        s.setWorkoutDay(day);
+        var c=s.addCircuit(day.getCircuits().getFirst());
+        ReflectionTestUtils.setField(c,"id",12L);
+        when(sessions.findOwnedForUpdate(44L,7L)).thenReturn(Optional.of(s));
+        var req=new com.gabri.fitcoreapi.workout.dto.RecordCircuitStationRequest(new java.math.BigDecimal("20.00"),10,2,null,null,null,null,null,null,"EXTERNAL_LOAD");
+        assertThrows(BusinessRuleException.class,()->service.recordCircuitStation(7L,44L,12L,2,1,req));
+        assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,()->service.recordCircuitStation(8L,44L,12L,1,1,req));
+        assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,()->service.recordCircuitStation(7L,44L,99L,1,1,req));
+        var result=service.recordCircuitStation(7L,44L,12L,1,1,req);
+        assertEquals(1L,result.performed());
+        assertEquals(2,result.next().station());
+        assertNotNull(result.sequence().getFirst().resolvedAt());
+        assertEquals(result.sequence(),service.recordCircuitStation(7L,44L,12L,1,1,req).sequence());
+        assertThrows(BusinessRuleException.class,()->service.skipCircuitStation(7L,44L,12L,1,1));
+        var skipped=service.skipCircuitStation(7L,44L,12L,1,2);
+        assertEquals(1L,skipped.skipped());
+        assertEquals("SKIPPED",skipped.sequence().get(1).status());
+        assertFalse(skipped.sequence().get(1).result().completed());
+        assertEquals(2,skipped.next().round());
+        assertEquals(skipped.sequence(),service.skipCircuitStation(7L,44L,12L,1,2).sequence());
+        assertThrows(BusinessRuleException.class,()->service.completeWorkoutSession(7L,44L));
+        var resolved=service.skipRemainingCircuit(7L,44L,12L);
+        assertTrue(resolved.resolved());assertEquals(3L,resolved.skipped());assertEquals(1L,resolved.performed());
+        assertEquals(1,c.getStations().getFirst().getPerformedSets());
+        assertEquals(0,c.getStations().getLast().getPerformedSets());
+        service.completeWorkoutSession(7L,44L);
+        assertThrows(BusinessRuleException.class,()->service.recordCircuitStation(7L,44L,12L,1,1,req));
+    }
 }

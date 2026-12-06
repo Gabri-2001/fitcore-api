@@ -24,6 +24,30 @@ public class ExerciseSetLog extends BaseEntity {
     @Column(precision = 3, scale = 1) private BigDecimal rpe;
     @Column(nullable = false) private boolean completed;
     @Column(length = 500) private String notes;
+    @Column(name="circuit_skipped",nullable=false) private boolean circuitSkipped;
+    @Column(name="circuit_resolved_at") private java.time.Instant circuitResolvedAt;
+
+    public boolean isCircuitSkipped() { return circuitSkipped; }
+    public java.time.Instant getCircuitResolvedAt() { return circuitResolvedAt; }
+    public boolean isCircuitResolved() { return completed || circuitSkipped; }
+
+    public void skipCircuitStation(java.time.Instant now) {
+        workoutSessionExercise.getWorkoutSession().requireInProgress();
+        if (workoutSessionExercise.getCircuit()==null || completed)
+            throw new IllegalStateException("Only an unperformed circuit station can be skipped");
+        if (circuitSkipped) return;
+        weight=null; reps=null; rir=null; rpe=null; durationSeconds=null;
+        distanceMeters=null; addedWeightKg=null; assistanceWeightKg=null; notes=null;
+        circuitSkipped=true;
+        circuitResolvedAt=java.util.Objects.requireNonNull(now);
+    }
+
+    public void markCircuitResult(java.time.Instant now) {
+        workoutSessionExercise.getWorkoutSession().requireInProgress();
+        if (workoutSessionExercise.getCircuit()==null || !completed || circuitSkipped)
+            throw new IllegalStateException("Invalid circuit result");
+        if (circuitResolvedAt==null) circuitResolvedAt=java.util.Objects.requireNonNull(now);
+    }
 
     protected ExerciseSetLog() {}
 

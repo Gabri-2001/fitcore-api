@@ -23,6 +23,9 @@ import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Comparator;
+import com.gabri.fitcoreapi.workout.domain.WorkoutSessionCircuit;
+import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCircuitResponse;
+import com.gabri.fitcoreapi.workout.dto.RecordCircuitStationRequest;
 import com.gabri.fitcoreapi.workout.domain.WorkoutSessionCardioBlock;
 import com.gabri.fitcoreapi.workout.domain.WorkoutDayType;
 import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCardioBlockResponse;
@@ -63,8 +66,17 @@ public class WorkoutSessionService {
             LocalDate sessionDate, WorkoutSessionCategory category,
             WorkoutSessionIntensity intensity, Integer durationMinutes, String notes,
             BigDecimal calories, WorkoutDayType dayType, boolean dayTypeManual, boolean supportsCardio) {
+        return createWorkoutSession(userId,workoutDayId,sessionDate,category,intensity,durationMinutes,
+                notes,calories,dayType,dayTypeManual,supportsCardio,false);
+    }
+
+    public WorkoutSession createWorkoutSession(Long userId, Long workoutDayId,
+            LocalDate sessionDate, WorkoutSessionCategory category,
+            WorkoutSessionIntensity intensity, Integer durationMinutes, String notes,
+            BigDecimal calories, WorkoutDayType dayType, boolean dayTypeManual,
+            boolean supportsCardio, boolean supportsCircuits) {
         WorkoutSession session = createWorkoutSessionInternal(userId, workoutDayId, sessionDate,
-                category, intensity, durationMinutes, notes, calories, supportsCardio);
+                category, intensity, durationMinutes, notes, calories, supportsCardio, supportsCircuits);
         if(dayTypeManual && dayType == null) {
             throw new BusinessRuleException("Selecciona un tipo de entrenamiento manual");
         }
@@ -90,12 +102,12 @@ public class WorkoutSessionService {
             BigDecimal estimatedTotalCaloriesBurned
     ) {
         return createWorkoutSessionInternal(userId, workoutDayId, sessionDate, sessionCategory,
-                sessionIntensity, durationMinutes, notes, estimatedTotalCaloriesBurned, false);
+                sessionIntensity, durationMinutes, notes, estimatedTotalCaloriesBurned, false, false);
     }
 
     private WorkoutSession createWorkoutSessionInternal(Long userId, Long workoutDayId,
             LocalDate sessionDate, WorkoutSessionCategory sessionCategory, WorkoutSessionIntensity sessionIntensity,
-            Integer durationMinutes, String notes, BigDecimal estimatedTotalCaloriesBurned, boolean supportsCardio) {
+            Integer durationMinutes, String notes, BigDecimal estimatedTotalCaloriesBurned, boolean supportsCardio, boolean supportsCircuits) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         messageResolver.get("error.user.notFound", userId)
@@ -126,7 +138,7 @@ public class WorkoutSessionService {
             }
 
             workoutSession.setWorkoutDay(workoutDay);
-            populateFromWorkoutDay(workoutSession, workoutDay, supportsCardio);
+            populateFromWorkoutDay(workoutSession, workoutDay, supportsCardio, supportsCircuits);
         }
 
         return workoutSessionRepository.save(workoutSession);
@@ -137,22 +149,28 @@ public class WorkoutSessionService {
      * Changing a plan later must never rewrite the sets or exercise list
      * belonging to an existing session.
      */
-    private void populateFromWorkoutDay(WorkoutSession session, WorkoutDay workoutDay, boolean supportsCardio) {
-        if (!workoutDay.getCircuits().isEmpty())
-            throw new BusinessRuleException("El registro de circuitos todavía no está disponible");
+    private void populateFromWorkoutDay(WorkoutSession session, WorkoutDay workoutDay, boolean supportsCardio, boolean supportsCircuits) {
+        if (!supportsCircuits && !workoutDay.getCircuits().isEmpty())
+            throw new BusinessRuleException("El cliente debe admitir el registro de circuitos de la sesión");
         if (!supportsCardio && !workoutDay.getCardioBlocks().isEmpty())
             throw new BusinessRuleException("El cliente debe admitir el registro cardiovascular de la sesión");
         if (supportsCardio) workoutDay.getCardioBlocks().forEach(session::addCardioBlock);
         workoutDay.getWorkoutExercises().stream()
                 .sorted(Comparator.comparing(WorkoutExercise::getExerciseOrder))
                 .forEach(planned -> {
+                    if (workoutDay.isCircuitStation(planned.getExerciseOrder())) {
+                        workoutDay.getCircuits().stream()
+                                .filter(c -> c.getFirstExerciseOrder()==planned.getExerciseOrder())
+                                .findFirst().ifPresent(session::addCircuit);
+                        return;
+                    }
                     WorkoutSessionExercise sessionExercise = new WorkoutSessionExercise(
                             planned, planned.getExerciseVariant(), planned.getRestSeconds(),
                             false, 0, 0, null, null, null, null
                     );
                     // Extended targets remain recommendations, never measured results.
                     // Preserve historical prefill for legacy fixed-target plans.
-                    boolean extended = supportsCardio || planned.hasExtendedTargets();
+                    boolean extended = supportsCardio || supportsCircuits || planned.hasExtendedTargets();
                     for (int number = 1; number <= planned.getSets(); number++) {
                         ExerciseSetLog set = new ExerciseSetLog(
                                 sessionExercise, number, null, extended ? null : planned.getReps(),
@@ -178,6 +196,10 @@ public class WorkoutSessionService {
     }
 
     public WorkoutSession importPlannedExercises(Long userId, Long sessionId, boolean supportsCardio) {
+        return importPlannedExercises(userId,sessionId,supportsCardio,false);
+    }
+
+    public WorkoutSession importPlannedExercises(Long userId, Long sessionId, boolean supportsCardio, boolean supportsCircuits) {
         WorkoutSession session = ownedForUpdate(userId, sessionId);
         if (!session.isEditable()) {
             throw new BusinessRuleException("Solo se pueden cargar ejercicios en sesiones en curso");
@@ -185,14 +207,14 @@ public class WorkoutSessionService {
         if (session.getWorkoutDay() == null) {
             throw new BusinessRuleException("Esta sesión no tiene un día del plan asociado");
         }
-        if (!session.getSessionExercises().isEmpty() || !session.getCardioBlocks().isEmpty()) {
+        if (!session.getSessionExercises().isEmpty() || !session.getCardioBlocks().isEmpty() || !session.getCircuits().isEmpty()) {
             throw new BusinessRuleException(
                     "La sesión ya contiene ejercicios. No se importarán duplicados");
         }
         if (session.getWorkoutDay().getWorkoutExercises().isEmpty() && session.getWorkoutDay().getCardioBlocks().isEmpty()) {
             throw new BusinessRuleException("El día del plan seleccionado no contiene ejercicios");
         }
-        populateFromWorkoutDay(session, session.getWorkoutDay(), supportsCardio);
+        populateFromWorkoutDay(session, session.getWorkoutDay(), supportsCardio, supportsCircuits);
         return workoutSessionRepository.save(session);
     }
 
@@ -346,6 +368,74 @@ public class WorkoutSessionService {
         } catch (IllegalArgumentException | IllegalStateException ex) {
             throw new BusinessRuleException(ex.getMessage());
         }
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkoutSessionCircuitResponse> listCircuits(Long userId, Long sessionId) {
+        return getWorkoutSessionById(userId,sessionId).getCircuits().stream()
+                .map(WorkoutSessionCircuitResponse::from).toList();
+    }
+
+    private WorkoutSessionCircuit ownedCircuitForUpdate(Long userId, Long sessionId, Long circuitId) {
+        var session=ownedForUpdate(userId,sessionId);
+        var circuit=session.getCircuits().stream().filter(c->circuitId.equals(c.getId())).findFirst()
+                .orElseThrow(()->new ResourceNotFoundException("Circuit not found"));
+        if(!session.isEditable())throw new BusinessRuleException("Only an in-progress workout session can be modified");
+        return circuit;
+    }
+
+    private WorkoutSessionCircuit.StationRound circuitStep(WorkoutSessionCircuit circuit, int round, int station) {
+        return circuit.sequence().stream().filter(s->s.round()==round && s.station()==station).findFirst()
+                .orElseThrow(()->new ResourceNotFoundException("Circuit station round not found"));
+    }
+
+    private void requireNextCircuitStep(WorkoutSessionCircuit circuit, WorkoutSessionCircuit.StationRound step) {
+        var next=circuit.progress().next();
+        if(next==null || next.round()!=step.round() || next.station()!=step.station())
+            throw new BusinessRuleException("Resolve the current circuit station first");
+    }
+
+    public WorkoutSessionCircuitResponse recordCircuitStation(Long userId,Long sessionId,Long circuitId,
+            int round,int station,RecordCircuitStationRequest request) {
+        var circuit=ownedCircuitForUpdate(userId,sessionId,circuitId);
+        var step=circuitStep(circuit,round,station);
+        var log=step.log();
+        if(log.isCircuitSkipped())throw new BusinessRuleException("Skipped stations cannot be overwritten");
+        if(!log.isCompleted())requireNextCircuitStep(circuit,step);
+        var exercise=log.getWorkoutSessionExercise();
+        String mode=request.loadMode()==null?log.getLoadMode():request.loadMode();
+        if("BODYWEIGHT".equals(exercise.getExerciseVariant().getResistanceSource()) && "EXTERNAL_LOAD".equals(mode))
+            throw new BusinessRuleException("Use a supported bodyweight load mode");
+        ExerciseSetLogService.validateMetrics(exercise,request.weight(),request.reps(),request.rir(),true,
+                request.durationSeconds(),request.distanceMeters(),request.addedWeightKg(),request.assistanceWeightKg(),mode);
+        log.update(round,request.weight(),request.reps(),request.rir(),request.rpe(),true,request.notes());
+        log.updateMetrics(request.durationSeconds(),request.distanceMeters(),request.addedWeightKg(),request.assistanceWeightKg(),mode);
+        log.markCircuitResult(Instant.now());
+        exercise.synchronizeSetSummary();
+        return WorkoutSessionCircuitResponse.from(circuit);
+    }
+
+    public WorkoutSessionCircuitResponse skipCircuitStation(Long userId,Long sessionId,Long circuitId,int round,int station) {
+        var circuit=ownedCircuitForUpdate(userId,sessionId,circuitId);
+        var step=circuitStep(circuit,round,station);
+        if(step.log().isCompleted())throw new BusinessRuleException("Performed stations cannot be skipped");
+        if(!step.log().isCircuitSkipped()) {
+            requireNextCircuitStep(circuit,step);
+            step.log().skipCircuitStation(Instant.now());
+            step.log().getWorkoutSessionExercise().synchronizeSetSummary();
+        }
+        return WorkoutSessionCircuitResponse.from(circuit);
+    }
+
+    /** Explicitly finish an incomplete circuit without inventing performed sets. */
+    public WorkoutSessionCircuitResponse skipRemainingCircuit(Long userId,Long sessionId,Long circuitId) {
+        var circuit=ownedCircuitForUpdate(userId,sessionId,circuitId);
+        var now=Instant.now();
+        for(var step:circuit.sequence()) {
+            if(!step.log().isCircuitResolved())step.log().skipCircuitStation(now);
+        }
+        circuit.getStations().forEach(WorkoutSessionExercise::synchronizeSetSummary);
+        return WorkoutSessionCircuitResponse.from(circuit);
     }
 
     public void deleteWorkoutSession(Long userId, Long workoutSessionId) {

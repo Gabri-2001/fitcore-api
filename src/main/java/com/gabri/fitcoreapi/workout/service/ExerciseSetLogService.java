@@ -25,6 +25,7 @@ public class ExerciseSetLogService {
             Integer reps, Integer rir, BigDecimal rpe, boolean completed, String notes) {
         WorkoutSessionExercise exercise = ownedExercise(userId, sessionExerciseId);
         requireEditable(exercise);
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Use the circuit result API for circuit stations");
         try {
             ExerciseSetLog log = new ExerciseSetLog(exercise, setNumber, weight, reps, rir, rpe, completed, notes);
             exercise.addSetLog(log);
@@ -43,6 +44,7 @@ public class ExerciseSetLogService {
             BigDecimal addedWeightKg, BigDecimal assistanceWeightKg, String loadMode) {
         WorkoutSessionExercise exercise = ownedExercise(userId, sessionExerciseId);
         requireEditable(exercise);
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Use the circuit result API for circuit stations");
         validateMetrics(exercise, weight, reps, rir, completed, durationSeconds, distanceMeters,
                 addedWeightKg, assistanceWeightKg, loadMode);
         try {
@@ -67,6 +69,7 @@ public class ExerciseSetLogService {
             boolean completed, String notes) {
         WorkoutSessionExercise exercise = ownedExercise(userId, sessionExerciseId);
         requireEditable(exercise);
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Use the circuit result API for circuit stations");
         ExerciseSetLog log = ownedSetLog(userId, sessionExerciseId, setLogId);
         try {
             log.update(setNumber, weight, reps, rir, rpe, completed, notes);
@@ -84,6 +87,7 @@ public class ExerciseSetLogService {
             BigDecimal addedWeightKg, BigDecimal assistanceWeightKg, String loadMode) {
         WorkoutSessionExercise exercise = ownedExercise(userId, sessionExerciseId);
         requireEditable(exercise);
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Use the circuit result API for circuit stations");
         validateMetrics(exercise, weight, reps, rir, completed, durationSeconds, distanceMeters,
                 addedWeightKg, assistanceWeightKg, loadMode);
         ExerciseSetLog log = ownedSetLog(userId, sessionExerciseId, setLogId);
@@ -98,7 +102,7 @@ public class ExerciseSetLogService {
         }
     }
 
-    private void validateMetrics(WorkoutSessionExercise exercise,
+    static void validateMetrics(WorkoutSessionExercise exercise,
             BigDecimal weight, Integer reps, Integer rir, boolean completed,
             Integer durationSeconds, BigDecimal distanceMeters, BigDecimal addedWeightKg,
             BigDecimal assistanceWeightKg, String loadMode) {
@@ -143,6 +147,7 @@ public class ExerciseSetLogService {
     public void delete(Long userId, Long sessionExerciseId, Long setLogId) {
         WorkoutSessionExercise exercise = ownedExercise(userId, sessionExerciseId);
         requireEditable(exercise);
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Use the circuit result API for circuit stations");
         ExerciseSetLog log = ownedSetLog(userId, sessionExerciseId, setLogId);
         exercise.removeSetLog(log);
         setLogs.delete(log);

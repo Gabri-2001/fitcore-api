@@ -79,6 +79,9 @@ public class WorkoutSessionExerciseService {
         }
         requireEditable(workoutSession);
 
+        if (workoutExerciseId != null && !workoutSession.getCircuits().isEmpty())
+            throw new BusinessRuleException("Planned stations cannot be added again to a circuit session");
+
         ExerciseVariant variant = exerciseVariantRepository.findByCodeAndActiveTrue(exerciseVariantCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Exercise variant not found with code: " + exerciseVariantCode));
 
@@ -123,6 +126,7 @@ public class WorkoutSessionExerciseService {
     ) {
         WorkoutSessionExercise exercise = ownedExercise(userId, workoutSessionId, sessionExerciseId);
         requireEditable(exercise.getWorkoutSession());
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Circuit stations use circuit-owned rest");
         exercise.updateRestSeconds(restSeconds);
         return exercise;
     }
@@ -182,6 +186,7 @@ public class WorkoutSessionExerciseService {
     ) {
         WorkoutSessionExercise exercise = ownedExercise(userId, workoutSessionId, sessionExerciseId);
         requireEditable(exercise.getWorkoutSession());
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Use the circuit result API for circuit stations");
         if (!exercise.getSetLogs().isEmpty()) {
             throw new BusinessRuleException("Set-based exercise totals are derived from their set logs");
         }
@@ -193,6 +198,7 @@ public class WorkoutSessionExerciseService {
     public void deleteWorkoutSessionExercise(Long userId, Long workoutSessionId, Long sessionExerciseId) {
         WorkoutSessionExercise exercise = ownedExercise(userId, workoutSessionId, sessionExerciseId);
         requireEditable(exercise.getWorkoutSession());
+        if (exercise.getCircuit()!=null) throw new BusinessRuleException("Circuit stations cannot be deleted");
         workoutSessionExerciseRepository.delete(exercise);
     }
 
