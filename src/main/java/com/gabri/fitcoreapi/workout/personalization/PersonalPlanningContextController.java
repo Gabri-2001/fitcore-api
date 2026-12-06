@@ -1,0 +1,33 @@
+package com.gabri.fitcoreapi.workout.personalization;
+
+import com.gabri.fitcoreapi.common.dto.ApiErrorResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import java.time.Instant;
+
+@RestController
+@RequestMapping("/api/users/{userId}/personal-planning")
+@PreAuthorize("@userAccess.isCurrentUser(#userId)")
+@Tag(name="Personal Planning",description="Read-only goal and training context assessment")
+public class PersonalPlanningContextController {
+    private final PersonalPlanningContextService service;
+    public PersonalPlanningContextController(PersonalPlanningContextService service){this.service=service;}
+    @PostMapping("/assess-context")
+    @Operation(summary="Assess current owned goal/profile and explicit focus; no prescription or plan writes")
+    public PersonalPlanningContextService.Result assess(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
+        return service.assess(userId,request);
+    }
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiErrorResponse> malformed(HttpServletRequest request){
+        return ResponseEntity.badRequest().body(new ApiErrorResponse(Instant.now(),400,"Bad Request",
+                "Invalid personal planning request",request.getRequestURI()));
+    }
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<ApiErrorResponse> denied(HttpServletRequest request){
+        return ResponseEntity.status(403).body(new ApiErrorResponse(Instant.now(),403,"Forbidden","Access denied",request.getRequestURI()));
+    }
+}

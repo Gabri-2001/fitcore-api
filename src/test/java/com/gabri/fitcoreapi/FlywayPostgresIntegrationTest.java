@@ -2732,4 +2732,73 @@ class FlywayPostgresIntegrationTest {
         assertEquals(plans,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
         assertEquals(goals,jdbcTemplate.queryForObject("select count(*) from goal_profiles",Long.class));
     }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void personalPlanningContextUsesOwnedCurrentVersionsAndDatedProgressWithoutWrites() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Planning context","planning-context@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other context","other-context@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);
+        templateEntityManager.persist(new com.gabri.fitcoreapi.auth.domain.UserCredential(user,"test-hash",
+                com.gabri.fitcoreapi.auth.domain.UserRole.USER));
+        templateEntityManager.flush();
+        var date=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        var bearer="Bearer "+templateJwt.generateToken(org.springframework.security.core.userdetails.User.withUsername(user.getEmail())
+                .password("test-hash").roles("USER").build());
+        var route="/api/users/"+user.getId()+"/personal-planning/assess-context";
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForCandidateSelection").value(false));
+        var profile=new com.gabri.fitcoreapi.workout.personalization.TrainingProfile.Snapshot(
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.INTERMEDIATE,
+                com.gabri.fitcoreapi.workout.personalization.PersonalPlanningContext.GuidancePreference.GUIDED,
+                com.gabri.fitcoreapi.workout.personalization.PersonalPlanningContext.ScopeDeclaration.NO_KNOWN_RESTRICTIONS_DECLARED,
+                new com.gabri.fitcoreapi.workout.personalization.PersonalPlanningContext.Availability(java.util.Set.of(1,3,5),
+                java.util.Map.of(1,45,3,45,5,45),120),
+                java.util.Set.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE),java.util.Set.of());
+        trainingProfiles.save(user.getId(),0,profile);
+        var goal=new com.gabri.fitcoreapi.goal.domain.GoalProfile(com.gabri.fitcoreapi.goal.domain.GoalType.MUSCLE_GAIN,
+                null,null,null,null,null,1,true,date.minusDays(2),null,new java.math.BigDecimal("90"),null,
+                new java.math.BigDecimal("40"),date.plusDays(28),3,java.util.List.of());
+        goal.setUser(user);templateEntityManager.persist(goal);
+        var record=new com.gabri.fitcoreapi.progress.domain.ProgressRecord(new java.math.BigDecimal("88"),null,
+                null,date.minusDays(1),null);record.setUser(user);templateEntityManager.persist(record);
+        var older=new com.gabri.fitcoreapi.progress.domain.ProgressRecord(null,null,new java.math.BigDecimal("39"),date.minusDays(3),null);
+        older.setUser(user);templateEntityManager.persist(older);
+        var future=new com.gabri.fitcoreapi.progress.domain.ProgressRecord(new java.math.BigDecimal("99"),null,
+                null,date.plusDays(1),null);future.setUser(user);templateEntityManager.persist(future);
+        templateEntityManager.flush();
+        long plans=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        long goals=jdbcTemplate.queryForObject("select count(*) from goal_profiles",Long.class);
+        long profiles=jdbcTemplate.queryForObject("select count(*) from training_profiles",Long.class);
+        String body=weeklyJson.writeValueAsString(java.util.Map.of("trainingFocus","HYPERTROPHY","expectedTrainingProfileVersion",1,
+                "expectedGoalId",goal.getId(),"expectedGoalVersion",1,"confirmNoMusclePriorities",true));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForCandidateSelection").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canGenerate").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.alignment.outcomeFeasibilityEstablished").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.alignment.metrics[0].baseline.value").value(88))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.alignment.metrics[1].baseline.value").value(39))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.alignment.capacity.maximumBudgetForRequestedSessionsMinutes").value(120));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content("{\"trainingFocus\":\"HYPERTROPHY\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForCandidateSelection").value(false));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content("{\"expectedTrainingProfileVersion\":0}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        assertEquals(plans,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+        assertEquals(goals,jdbcTemplate.queryForObject("select count(*) from goal_profiles",Long.class));
+        assertEquals(profiles,jdbcTemplate.queryForObject("select count(*) from training_profiles",Long.class));
+    }
 }

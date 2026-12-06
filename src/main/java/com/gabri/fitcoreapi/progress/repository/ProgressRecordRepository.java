@@ -16,4 +16,8 @@ public interface ProgressRecordRepository extends JpaRepository<ProgressRecord, 
             Long userId, LocalDate from, LocalDate to);
 
     Optional<ProgressRecord> findByUserIdAndRecordDate(Long userId, LocalDate recordDate);
+
+    Optional<ProgressRecord> findFirstByUserIdAndRecordDateLessThanEqualAndWeightKgIsNotNullOrderByRecordDateDesc(Long userId,LocalDate date);
+    Optional<ProgressRecord> findFirstByUserIdAndRecordDateLessThanEqualAndBodyFatPercentageIsNotNullOrderByRecordDateDesc(Long userId,LocalDate date);
+    Optional<ProgressRecord> findFirstByUserIdAndRecordDateLessThanEqualAndMuscleMassKgIsNotNullOrderByRecordDateDesc(Long userId,LocalDate date);
 }
