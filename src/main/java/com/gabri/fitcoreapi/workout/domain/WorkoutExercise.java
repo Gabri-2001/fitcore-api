@@ -65,6 +65,18 @@ public class WorkoutExercise extends BaseEntity {
     @Column(name = "exercise_order", nullable = false)
     private Integer exerciseOrder;
 
+    @Column(name="execution_instructions",length=1000)
+    private String executionInstructions;
+    @Column(name="requirement_notes",length=500)
+    private String requirementNotes;
+
+    public String getExecutionInstructions() { return executionInstructions; }
+    public String getRequirementNotes() { return requirementNotes; }
+    public void configureExecutionCues(String instructions,String requirements) {
+        this.executionInstructions=WorkoutDayTemplate.optionalText(instructions,1000);
+        this.requirementNotes=WorkoutDayTemplate.optionalText(requirements,500);
+    }
+
     protected WorkoutExercise() {
     }
 
@@ -121,6 +133,7 @@ public class WorkoutExercise extends BaseEntity {
                 exerciseOrder, targetDurationSeconds, targetDistanceMeters);
         copy.configureTargetExtensions(repsMax, targetDurationMaxSeconds, targetRirMin, targetRirMax);
         copy.configureCountingMode(countingMode);
+        copy.configureExecutionCues(executionInstructions,requirementNotes);
         return copy;
     }
 
@@ -165,6 +178,7 @@ public class WorkoutExercise extends BaseEntity {
     public void updatePrescription(ExerciseVariant exerciseVariant, Integer sets, Integer reps, Integer restSeconds) {
         if (workoutDay != null && workoutDay.isCircuitStation(exerciseOrder))
             CircuitRules.validateStation(sets,restSeconds);
+        if(!java.util.Objects.equals(this.exerciseVariant,exerciseVariant))configureExecutionCues(null,null);
         this.exerciseVariant = exerciseVariant;
         this.sets = sets;
         this.reps = reps;

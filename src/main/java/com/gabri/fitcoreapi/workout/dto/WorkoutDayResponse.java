@@ -16,8 +16,15 @@ public record WorkoutDayResponse(
         List<WorkoutExerciseResponse> exercises,
         List<WorkoutDayCardioBlockResponse> cardioBlocks,
         List<WorkoutDayCircuitResponse> circuits,
-        long plannedExerciseSets
+        long plannedExerciseSets,
+        String sourceTemplateCode,
+        Integer sourceTemplateVersion
 ) {
+    public WorkoutDayResponse(Long id,String name,Integer dayOrder,WorkoutDayType dayType,boolean dayTypeManual,
+            List<WorkoutExerciseResponse> exercises,List<WorkoutDayCardioBlockResponse> cardioBlocks,
+            List<WorkoutDayCircuitResponse> circuits,long plannedExerciseSets) {
+        this(id,name,dayOrder,dayType,dayTypeManual,exercises,cardioBlocks,circuits,plannedExerciseSets,null,null);
+    }
     public static WorkoutDayResponse from(WorkoutDay value) {
         return new WorkoutDayResponse(
                 value.getId(), value.getName(), value.getDayOrder(), value.getDayType(), value.isDayTypeManual(),
@@ -27,7 +34,7 @@ public record WorkoutDayResponse(
                         .toList(),
                 value.getCardioBlocks().stream().map(WorkoutDayCardioBlockResponse::from).toList(),
                 value.getCircuits().stream().map(WorkoutDayCircuitResponse::from).toList(),
-                value.getPlannedExerciseSets()
+                value.getPlannedExerciseSets(),value.getSourceTemplateCode(),value.getSourceTemplateVersion()
         );
     }
 }

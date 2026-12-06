@@ -40,6 +40,13 @@ public class CreateWorkoutDayRequest {
         return circuits == null ? List.of() : circuits;
     }
 
+    // The server copies origin only from an owned day in the plan being revised.
+    private Long sourceDayId;
+    @com.fasterxml.jackson.annotation.JsonProperty("preservesTemplateMetadata")
+    private Boolean preservesTemplateMetadata;
+    public Long getSourceDayId(){return sourceDayId;}
+    public boolean preservesTemplateMetadata(){return Boolean.TRUE.equals(preservesTemplateMetadata);}
+
     public CreateWorkoutDayRequest() {
     }
 

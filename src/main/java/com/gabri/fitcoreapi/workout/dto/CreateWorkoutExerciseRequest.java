@@ -30,6 +30,13 @@ public class CreateWorkoutExerciseRequest {
     @NotNull @Min(1)
     private Integer exerciseOrder;
 
+    @jakarta.validation.constraints.Size(max=1000)
+    private String executionInstructions;
+    @jakarta.validation.constraints.Size(max=500)
+    private String requirementNotes;
+    public String getExecutionInstructions(){return executionInstructions;}
+    public String getRequirementNotes(){return requirementNotes;}
+
     public CreateWorkoutExerciseRequest() {
     }
 

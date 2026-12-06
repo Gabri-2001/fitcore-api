@@ -313,4 +313,36 @@ class WorkoutPlanServiceTest {
         assertTrue(plan.isActive());
         verify(workoutPlanRepository,never()).save(any());
     }
+
+    @Test
+    void generatedOriginIsCopiedOnlyFromAnOwnedSourceDayAndLegacyEditorIsGuarded() throws Exception {
+        var user=new User("Test","origin@test.invalid",25,null,null);
+        var plan=new WorkoutPlan(UUID.randomUUID(),"Plan",null,1,true,LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        var day=new WorkoutDay("Rest",1,WorkoutDayType.REST);
+        day.recordTemplateOrigin("fitcore-beginner-rest",2);
+        ReflectionTestUtils.setField(day,"id",40L);
+        plan.addWorkoutDay(day);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(workoutPlanRepository.findByIdAndUser(42L,user)).thenReturn(Optional.of(plan));
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var legacy=mapper.readValue("""
+                {"name":"Rest","dayOrder":1,"dayType":"REST","exercises":[]}
+                """,com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+        assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->workoutPlanService.reviseWorkoutPlan(1L,42L,"New",null,LocalDate.of(2026,12,2),java.util.List.of(legacy)));
+        var foreign=mapper.readValue("""
+                {"name":"Rest","dayOrder":1,"dayType":"REST","exercises":[],"sourceDayId":99,"preservesTemplateMetadata":true}
+                """,com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+        assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->workoutPlanService.reviseWorkoutPlan(1L,42L,"New",null,LocalDate.of(2026,12,2),java.util.List.of(foreign)));
+        assertTrue(plan.isActive());
+        var owned=mapper.readValue("""
+                {"name":"Rest edited","dayOrder":1,"dayType":"REST","exercises":[],"sourceDayId":40,"preservesTemplateMetadata":true}
+                """,com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest.class);
+        when(workoutPlanRepository.save(any(WorkoutPlan.class))).thenAnswer(i->i.getArgument(0));
+        var revised=workoutPlanService.reviseWorkoutPlan(1L,42L,"New",null,LocalDate.of(2026,12,2),java.util.List.of(owned));
+        assertEquals("fitcore-beginner-rest",revised.getWorkoutDays().getFirst().getSourceTemplateCode());
+        assertEquals(2,revised.getWorkoutDays().getFirst().getSourceTemplateVersion());
+    }
 }

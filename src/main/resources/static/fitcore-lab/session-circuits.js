@@ -52,7 +52,7 @@ function renderSessionCircuits(){
       '<div class="session-circuit-progress" role="progressbar" aria-label="Estaciones resueltas" aria-valuenow="'+(n.performed+n.skipped)+'" aria-valuemax="'+c.total+'" aria-valuemin="0"><i style="width:'+n.performed/c.total*100+'%"></i><b style="width:'+n.skipped/c.total*100+'%"></b></div>'+
       '<div class="session-circuit-counts"><span>'+n.performed+' realizadas</span><span>'+n.skipped+' omitidas</span><span>'+n.pending+' pendientes</span></div>'+
       (c.instructions?'<p class="session-circuit-note">'+escapeHtml(c.instructions)+'</p>':'')+
-      (current?'<div class="session-circuit-current"><p class="eyebrow">ESTACIÓN ACTUAL · RONDA '+current.round+'/'+c.rounds+' · '+current.station+'/'+c.stations.length+'</p><h4>'+escapeHtml(circuitExerciseLabel(circuitExercise(c,current)))+'</h4><p>'+escapeHtml(circuitTarget(circuitExercise(c,current)))+'</p>'+
+      (current?'<div class="session-circuit-current"><p class="eyebrow">ESTACIÓN ACTUAL · RONDA '+current.round+'/'+c.rounds+' · '+current.station+'/'+c.stations.length+'</p><h4>'+escapeHtml(circuitExerciseLabel(circuitExercise(c,current)))+'</h4><p>'+escapeHtml(circuitTarget(circuitExercise(c,current)))+'</p>'+plannedCueMarkup(circuitExercise(c,current).plannedExecutionInstructions,circuitExercise(c,current).plannedRequirementNotes)+
       (active&&!busy?'<div class="button-row"><button type="button" class="button button-primary" data-circuit-edit="'+current.round+':'+current.station+'">Registrar resultado</button><button type="button" class="button button-secondary" data-circuit-skip="'+current.round+':'+current.station+'">Omitir estación</button></div>':'')+'</div>':'')+
       '<div class="session-circuit-rest" data-circuit-rest hidden><span data-circuit-rest-kind></span><strong data-circuit-rest-value></strong><button type="button" class="text-button" data-circuit-dismiss>Finalizar descanso</button></div>'+
       '<div class="session-circuit-round"><label>Consultar ronda <select data-circuit-round>'+Array.from({length:c.rounds},(_,i)=>'<option value="'+(i+1)+'" '+(round===i+1?'selected':'')+'>Ronda '+(i+1)+'</option>').join('')+'</select></label></div>'+
@@ -83,7 +83,7 @@ function openCircuitResult(c,s){
  const timed=base.defaultUnit==='SECONDS',r=s.result;
  executionCircuitDraft={userId:state.auth.userId,sessionId:state.currentSession.id,circuitId:c.id,round:s.round,station:s.station,timed};
  $('session-circuit-title').textContent=circuitExerciseLabel(e)+' · Ronda '+s.round;
- $('session-circuit-target').textContent='Objetivo: '+circuitTarget(e)+(e.countingMode==='PER_SIDE'?' · Introduce el valor de un lado tras realizar ambos.':'');
+ $('session-circuit-target').textContent='Objetivo: '+circuitTarget(e)+(e.countingMode==='PER_SIDE'?' · Introduce el valor de un lado tras realizar ambos.':'')+(e.plannedExecutionInstructions?' · '+e.plannedExecutionInstructions:'')+(e.plannedRequirementNotes?' · Material y apoyo: '+e.plannedRequirementNotes:'');
  const field=(label,attr,value,step='1',max='')=>'<label>'+label+'<input '+attr+' type="number" min="0" step="'+step+'" '+max+' value="'+(value??'')+'" placeholder="Sin registrar"></label>';
  $('session-circuit-fields').innerHTML='<input data-set-number type="hidden" value="'+s.round+'">'+
  (v.resistanceSource==='BODYWEIGHT'?'<label>Carga</label>'+sessionBodyweightLoadCell(v,r,s.round):field('Peso (kg)','data-set-weight',r.weight,'0.01'))+

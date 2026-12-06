@@ -32,6 +32,10 @@ public class WorkoutSessionExerciseResponse {
     private Integer plannedDurationMaxSeconds;
     private Integer plannedRirMin;
     private Integer plannedRirMax;
+    private String plannedExecutionInstructions;
+    private String plannedRequirementNotes;
+    public String getPlannedExecutionInstructions(){return plannedExecutionInstructions;}
+    public String getPlannedRequirementNotes(){return plannedRequirementNotes;}
 
     public WorkoutSessionExerciseResponse(
             Long id,
@@ -88,6 +92,8 @@ public class WorkoutSessionExerciseResponse {
         response.plannedRirMax = sessionExercise.getPlannedRirMax();
         response.plannedDistanceMeters = sessionExercise.getPlannedDistanceMeters();
         response.plannedRestSeconds = sessionExercise.getPlannedRestSeconds();
+        response.plannedExecutionInstructions=sessionExercise.getPlannedExecutionInstructions();
+        response.plannedRequirementNotes=sessionExercise.getPlannedRequirementNotes();
         return response;
     }
 

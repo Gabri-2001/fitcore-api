@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(51, version);
+        assertEquals(52, version);
     }
 
     @Autowired
@@ -533,6 +533,132 @@ class FlywayPostgresIntegrationTest {
 
     @Autowired
     com.gabri.fitcoreapi.workout.service.TemplateValidationService templateValidator;
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService templateGenerator;
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.WorkoutPlanService generatedPlanService;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void materializesEveryCurrentTemplateWithIndependentPrescriptionsAndOrigin() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        int order=1;
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()){
+            String code="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            var source=templateRepository.findByCodeAndVersion(code,2).orElseThrow();
+            var selection=new com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService.Selection(code,2,all);
+            var first=templateGenerator.materializeDay(selection,order).day();
+            var second=templateGenerator.materializeDay(selection,order++).day();
+            assertEquals(source.getPlannedPrimarySets(),first.getPlannedExerciseSets());
+            assertEquals(source.getOrderedSteps().size(),first.getOrderedSteps().size());
+            assertEquals(source.getDayType(),first.getDayType());
+            assertEquals(code,first.getSourceTemplateCode());
+            assertEquals(2,first.getSourceTemplateVersion());
+            org.junit.jupiter.api.Assertions.assertNotSame(first,second);
+            org.junit.jupiter.api.Assertions.assertNull(first.getId());
+            for(int i=0;i<first.getWorkoutExercises().size();i++){
+                var e=first.getWorkoutExercises().get(i);var copy=second.getWorkoutExercises().get(i);
+                var original=source.getPrimaryExercises().get(i);
+                org.junit.jupiter.api.Assertions.assertNotSame(e,copy);
+                assertEquals(original.getVariant().getCode(),e.getExerciseVariant().getCode());
+                assertEquals(original.getPrescription().getCountingMode(),e.getCountingMode());
+                assertEquals(original.getRationale(),e.getExecutionInstructions());
+                assertEquals(original.getRequirementNotes(),e.getRequirementNotes());
+                assertEquals(original.getPrescription().getSets(),e.getSets());
+                var p=original.getPrescription();
+                if(p.getUnit()==com.gabri.fitcoreapi.workout.domain.TrainingPrescription.Unit.SECONDS){
+                    assertEquals(p.getTargetMin(),e.getTargetDurationSeconds());
+                    assertEquals(p.getTargetMax(),e.getTargetDurationMaxSeconds()==null?e.getTargetDurationSeconds():e.getTargetDurationMaxSeconds());
+                    org.junit.jupiter.api.Assertions.assertNull(e.getReps());
+                }else{
+                    assertEquals(p.getTargetMin(),e.getReps());
+                    assertEquals(p.getTargetMax(),e.getRepsMax()==null?e.getReps():e.getRepsMax());
+                }
+            }
+            for(int i=0;i<first.getCardioBlocks().size();i++){
+                var p=first.getCardioBlocks().get(i).getPrescription();
+                org.junit.jupiter.api.Assertions.assertNotSame(p,second.getCardioBlocks().get(i).getPrescription());
+                assertEquals(source.getCardioBlocks().get(i).getPrescription().getDurationMaxSeconds(),p.getDurationMaxSeconds());
+            }
+            assertEquals(source.getCircuits().size(),first.getCircuits().size());
+        }
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void savesGeneratedPlanAndPreservesCuesAcrossRevisionDuplicationAndSessionSnapshot() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Generated plan","generated-plan@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other generated plan","other-generated-plan@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);templateEntityManager.flush();
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var selections=java.util.List.of(
+                new com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService.Selection("fitcore-beginner-mobility",2,all),
+                new com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService.Selection("fitcore-beginner-conditioning",2,all),
+                new com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService.Selection("fitcore-beginner-mixed",2,all),
+                new com.gabri.fitcoreapi.workout.service.TemplatePlanGenerationService.Selection("fitcore-beginner-rest",2,all));
+        var date=java.time.LocalDate.of(2026,12,6);
+        var first=templateGenerator.createInitialPlan(user.getId(),"Generated",null,date,selections).plan();
+        var independent=templateGenerator.createInitialPlan(other.getId(),"Independent",null,date,selections).plan();
+        templateEntityManager.flush();
+        var firstId=first.getId();var otherId=independent.getId();var userId=user.getId();var otherUserId=other.getId();
+        templateEntityManager.clear();
+        var loaded=generatedPlanService.getWorkoutPlanById(userId,firstId);
+        var mobility=loaded.getWorkoutDays().stream().filter(d->d.getDayOrder()==1).findFirst().orElseThrow();
+        var exercise=mobility.getWorkoutExercises().stream().filter(e->e.getExerciseOrder()==1).findFirst().orElseThrow();
+        String cue=exercise.getExecutionInstructions();
+        org.junit.jupiter.api.Assertions.assertTrue(cue.contains("cada dirección"));
+        assertEquals("fitcore-beginner-mobility",mobility.getSourceTemplateCode());
+        assertEquals(2,mobility.getSourceTemplateVersion());
+        var circuit=loaded.getWorkoutDays().stream().filter(d->d.getDayOrder()==2).findFirst().orElseThrow();
+        assertEquals(8L,circuit.getPlannedExerciseSets());
+        assertEquals(480L,circuit.getCircuits().getFirst().getPlannedRestSeconds());
+        var mixed=loaded.getWorkoutDays().stream().filter(d->d.getDayOrder()==3).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(1,5,6),mixed.getCardioBlocks().stream().map(b->b.getBlockOrder()).toList());
+        var session=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(loaded.getUser());session.setWorkoutDay(mobility);
+        var logged=new com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise(exercise,exercise.getExerciseVariant(),
+                exercise.getRestSeconds(),false,0,0,null,null,null,null);
+        session.addSessionExercise(logged);
+        assertEquals(cue,logged.getPlannedExecutionInstructions());
+        org.junit.jupiter.api.Assertions.assertNull(logged.getNotes());
+        templateEntityManager.persist(session);
+        templateEntityManager.flush();
+        var sessionId=session.getId();
+        var detail=generatedPlanService.getWorkoutPlanDetail(userId,firstId);
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var json=mapper.createArrayNode();
+        for(var day:detail.days()){
+            var node=mapper.valueToTree(day);
+            var object=(com.fasterxml.jackson.databind.node.ObjectNode)node;
+            object.put("sourceDayId",day.id());object.put("preservesTemplateMetadata",true);
+            json.add(object);
+        }
+        // Response contains extra read-only fields; use only the request contract.
+        mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,false);
+        var requests=mapper.convertValue(json,new com.fasterxml.jackson.core.type.TypeReference<java.util.List<com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayRequest>>(){});
+        var revised=generatedPlanService.reviseWorkoutPlan(userId,firstId,"Edited",null,date.plusDays(1),requests);
+        var revisedDay=revised.getWorkoutDays().stream().filter(d->d.getDayOrder()==1).findFirst().orElseThrow();
+        assertEquals(cue,revisedDay.getWorkoutExercises().getFirst().getExecutionInstructions());
+        assertEquals(mobility.getSourceTemplateCode(),revisedDay.getSourceTemplateCode());
+        templateEntityManager.flush();
+        var duplicate=generatedPlanService.duplicateWorkoutPlan(userId,revised.getId(),"Copy",date.plusDays(2));
+        templateEntityManager.flush();
+        var duplicateDay=duplicate.getWorkoutDays().stream().filter(d->d.getDayOrder()==1).findFirst().orElseThrow();
+        assertEquals(cue,duplicateDay.getWorkoutExercises().getFirst().getExecutionInstructions());
+        assertEquals(2,duplicateDay.getSourceTemplateVersion());
+        org.junit.jupiter.api.Assertions.assertNotEquals(exercise.getId(),duplicateDay.getWorkoutExercises().getFirst().getId());
+        templateEntityManager.clear();
+        var restored=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,sessionId);
+        assertEquals(cue,restored.getSessionExercises().getFirst().getPlannedExecutionInstructions());
+        var otherPlan=generatedPlanService.getWorkoutPlanById(otherUserId,otherId);
+        org.junit.jupiter.api.Assertions.assertTrue(otherPlan.isActive());
+        assertEquals(cue,otherPlan.getWorkoutDays().stream().filter(d->d.getDayOrder()==1).findFirst().orElseThrow()
+                .getWorkoutExercises().stream().filter(e->e.getExerciseOrder()==1).findFirst().orElseThrow().getExecutionInstructions());
+    }
+
 
     @Test
     @org.springframework.transaction.annotation.Transactional(readOnly = true)

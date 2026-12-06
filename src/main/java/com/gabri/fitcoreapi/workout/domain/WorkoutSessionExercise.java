@@ -70,6 +70,13 @@ public class WorkoutSessionExercise extends BaseEntity {
     @Column(name = "snapshot_rest_seconds")
     private Integer plannedRestSeconds;
 
+    @Column(name="snapshot_execution_instructions",length=1000)
+    private String plannedExecutionInstructions;
+    @Column(name="snapshot_requirement_notes",length=500)
+    private String plannedRequirementNotes;
+    public String getPlannedExecutionInstructions(){return plannedExecutionInstructions;}
+    public String getPlannedRequirementNotes(){return plannedRequirementNotes;}
+
     public Integer getPlannedExerciseOrder() { return hasPrescriptionSnapshot ? plannedExerciseOrder : workoutExercise == null ? null : workoutExercise.getExerciseOrder(); }
     public Integer getPlannedSets() { return hasPrescriptionSnapshot ? plannedSets : workoutExercise == null ? null : workoutExercise.getSets(); }
     public Integer getPlannedReps() { return hasPrescriptionSnapshot ? plannedReps : workoutExercise == null ? null : workoutExercise.getReps(); }
@@ -132,6 +139,8 @@ public class WorkoutSessionExercise extends BaseEntity {
             this.plannedRirMax = workoutExercise.getTargetRirMax();
             this.plannedDistanceMeters = workoutExercise.getTargetDistanceMeters();
             this.plannedRestSeconds = workoutExercise.getRestSeconds();
+            this.plannedExecutionInstructions=workoutExercise.getExecutionInstructions();
+            this.plannedRequirementNotes=workoutExercise.getRequirementNotes();
         }
         this.exerciseVariant = exerciseVariant;
         this.restSeconds = restSeconds == null ? 90 : restSeconds;

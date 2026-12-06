@@ -475,7 +475,7 @@ function variantName(code) {
 function addPlanDay(source = null) {
     syncPlanEditor();
     state.planDays.push(source ? {
-        id: source.id, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, circuits:FitCorePlanCircuits.copy(source.circuits), cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,...FitCorePlanTargets.extensions(x)}))
+        id: source.id, sourceDayId:source.sourceDayId??source.id??null, sourceTemplateCode:source.sourceTemplateCode??null, sourceTemplateVersion:source.sourceTemplateVersion??null, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, circuits:FitCorePlanCircuits.copy(source.circuits), cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,executionInstructions:x.executionInstructions??null,requirementNotes:x.requirementNotes??null,...FitCorePlanTargets.extensions(x)}))
     } : {name:'Nueva sesión', dayType:'FULL_BODY', dayTypeManual:false, exercises:[],cardioBlocks:[],circuits:[]});
     state.selectedPlanDayIndex = state.planDays.length - 1;
     renderPlanMode();
@@ -1343,6 +1343,12 @@ function planFixedRepsStepper(value) {
         '<button type="button" class="plan-fixed-reps-value" data-edit-plan-target="target" aria-haspopup="dialog" aria-label="Configurar repeticiones: '+reps+'"><strong>'+reps+'</strong><span aria-hidden="true">⌄</span></button>'+
         '<button type="button" data-step-field="reps" data-step="1" aria-label="Aumentar repeticiones">＋</button></div>';
 }
+function plannedCueMarkup(instructions,requirements){
+    if(!instructions&&!requirements)return '';
+    return '<details class="planned-execution-cues"><summary>Indicaciones</summary>'+
+        (instructions?'<p>'+escapeHtml(instructions)+'</p>':'')+
+        (requirements?'<p><strong>Material y apoyo:</strong> '+escapeHtml(requirements)+'</p>':'')+'</details>';
+}
 function exerciseEditor(exercise, index, stepIndex=index) {
     const station=FitCorePlanCircuits.station(state.planDays[state.selectedPlanDayIndex],index);
     const variant = state.variants.find(item => item.code === exercise.exerciseVariantCode);
@@ -1377,7 +1383,7 @@ function exerciseEditor(exercise, index, stepIndex=index) {
         ⠿
     </span>
 <button type="button" data-move="-1" aria-label="Subir ejercicio">↑</button><button type="button" data-move="1" aria-label="Bajar ejercicio">↓</button></div>
-        <div class="plan-exercise-identity">${thumb}<div><input data-exercise-code type="hidden" value="${escapeHtml(exercise.exerciseVariantCode || '')}"><strong class="plan-exercise-name">${escapeHtml(title)}</strong><small>${escapeHtml(details)}</small></div></div>
+        <div class="plan-exercise-identity">${thumb}<div><input data-exercise-code type="hidden" value="${escapeHtml(exercise.exerciseVariantCode || '')}"><strong class="plan-exercise-name">${escapeHtml(title)}</strong><small>${escapeHtml(details)}</small>${plannedCueMarkup(exercise.executionInstructions,exercise.requirementNotes)}</div></div>
         ${station?'<div class="circuit-fixed-cell"><input type="hidden" data-exercise-sets value="1"><strong>1</strong><small>por ronda</small></div>':planStepper('sets', exercise.sets || 3, 1, '', 'series')}
         ${quickTarget}
         ${quickRir}
@@ -1934,6 +1940,9 @@ function duplicateSelectedPlanDay(index=state.selectedPlanDayIndex) {
 
     const copy = {
         name: `${day.name} (copia)`,
+        sourceDayId:day.sourceDayId??day.id??null,
+        sourceTemplateCode:day.sourceTemplateCode??null,
+        sourceTemplateVersion:day.sourceTemplateVersion??null,
         dayType: day.dayType,
         dayTypeManual: day.dayTypeManual ?? true,
         cardioBlocks:FitCorePlanCardio.copyBlocks(day.cardioBlocks), circuits:FitCorePlanCircuits.copy(day.circuits),
@@ -1949,6 +1958,7 @@ function duplicateSelectedPlanDay(index=state.selectedPlanDayIndex) {
             targetDurationSeconds: exercise.targetDurationSeconds,
             targetDistanceMeters: exercise.targetDistanceMeters,
             restSeconds: exercise.restSeconds,
+            executionInstructions:exercise.executionInstructions??null,requirementNotes:exercise.requirementNotes??null,
             ...FitCorePlanTargets.extensions(exercise)
         }))
     };
@@ -2002,7 +2012,7 @@ async function deleteSelectedPlanDay(index=state.selectedPlanDayIndex){
 
 function planPayload() {
     syncPlanEditor();
-    return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di) => ({name:day.name, dayOrder:di+1, dayType:day.dayType, dayTypeManual:day.dayTypeManual !== false, circuits:FitCorePlanCircuits.copy(day.circuits), ...FitCorePlanCardio.serialize(day,e=>({exerciseVariantCode:e.exerciseVariantCode,sets:e.sets,reps:e.reps,targetDurationSeconds:e.targetDurationSeconds,targetDistanceMeters:e.targetDistanceMeters,restSeconds:e.restSeconds,...FitCorePlanTargets.extensions(e)}))}))};
+    return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di) => ({sourceDayId:day.sourceDayId??day.id??null,preservesTemplateMetadata:true,name:day.name, dayOrder:di+1, dayType:day.dayType, dayTypeManual:day.dayTypeManual !== false, circuits:FitCorePlanCircuits.copy(day.circuits), ...FitCorePlanCardio.serialize(day,e=>({exerciseVariantCode:e.exerciseVariantCode,sets:e.sets,reps:e.reps,targetDurationSeconds:e.targetDurationSeconds,targetDistanceMeters:e.targetDistanceMeters,restSeconds:e.restSeconds,executionInstructions:e.executionInstructions??null,requirementNotes:e.requirementNotes??null,...FitCorePlanTargets.extensions(e)}))}))};
 }
 
 async function savePlan() {
@@ -2047,6 +2057,7 @@ async function loadActivePlan(silent = false) {
             )
             .map(day => ({
                 id: day.id,
+                sourceDayId:day.id,sourceTemplateCode:day.sourceTemplateCode??null,sourceTemplateVersion:day.sourceTemplateVersion??null,
                 name: day.name,
                 dayType: day.dayType,
                 dayTypeManual:day.dayTypeManual ?? true,
@@ -2069,6 +2080,7 @@ async function loadActivePlan(silent = false) {
                         targetDurationSeconds: exercise.targetDurationSeconds,
                         targetDistanceMeters: exercise.targetDistanceMeters,
                         restSeconds: exercise.restSeconds,
+                        executionInstructions:exercise.executionInstructions??null,requirementNotes:exercise.requirementNotes??null,
                         ...FitCorePlanTargets.extensions(exercise)
                     }))
             }));
@@ -2975,6 +2987,7 @@ async function addSessionExercise() {
             FitCorePlanTargets.switchUnit(exercise,exerciseDefaultUnit(exercise.exerciseVariantCode)==='SECONDS',
                 exerciseDefaultUnit(selectedVariant.code)==='SECONDS');
             FitCorePlanTargets.normalizeVariant(exercise,selectedVariant);
+            if(exercise.exerciseVariantCode!==selectedVariant.code){exercise.executionInstructions=null;exercise.requirementNotes=null;}
             exercise.exerciseVariantCode = selectedVariant.code;
 
             $('exercise-picker-dialog').close();
@@ -4161,6 +4174,7 @@ function savePlanAdvancedConfig(event) {
     }
 
     FitCorePlanTargets.normalizeVariant(planExercise,selectedVariant);
+    if(planExercise.exerciseVariantCode!==selectedVariant.code){planExercise.executionInstructions=null;planExercise.requirementNotes=null;}
     planExercise.exerciseVariantCode = selectedVariant.code;
     state.selectedPlanDayIndex = draft.dayIndex;
     closePlanAdvancedConfig();
@@ -4381,6 +4395,7 @@ function renderSession() {
         return `<article class="session-card" data-session-exercise="${exercise.id}" data-exercise-name="${escapeHtml(exerciseName)}">
             <div class="session-card-head"><div class="session-exercise-identity">${base ? exerciseThumb(base, 'session-exercise-thumb') : '<span class="session-exercise-thumb thumb-placeholder">FC</span>'}<div><div class="session-title-line"><h3>${escapeHtml(exerciseName)}</h3>${(state.sessionCardio.length||state.sessionCircuits.length)&&exercise.plannedExerciseOrder?`<span class="session-step-label">Paso ${Number(exercise.plannedExerciseOrder)}</span>`:""}<span class="status-pill" data-state="${completed?'COMPLETED':''}">${completed?'Completado':'En curso'}</span></div><div class="configuration-chips">${chips.map(chip => `<span>${escapeHtml(chip)}</span>`).join('')}</div><small>${escapeHtml(variant?.name || variantName(exercise.exerciseVariantCode))}</small></div></div><button class="icon-button danger" data-remove-session-exercise aria-label="Quitar ejercicio">×</button></div>
             ${plannedLabel?`<div class="session-planned-target">Objetivo del plan: <strong>${escapeHtml(plannedLabel)}</strong> · Registra los valores realizados.</div>`:''}
+            ${plannedCueMarkup(exercise.plannedExecutionInstructions,exercise.plannedRequirementNotes)}
             ${perSide?`<div class="session-planned-target">Por lado: realiza ambos lados con la misma carga y cantidad antes de marcar la serie. Introduce el valor de un solo lado. Si son diferentes, no marques la serie como completada en este modo.</div>`:''}
             <div class="exercise-tools"><button class="rest-setting" data-edit-rest><span>⏱ Descanso</span><strong>${FitCoreRestWheel.label(rest)}</strong><small>Elegir tiempo</small></button><span>Series registradas: <strong>${sets.length}</strong></span><span>Anterior: <strong>${previous.sessionDate ? new Date(`${previous.sessionDate}T00:00:00`).toLocaleDateString('es-ES') : 'Sin registros'}</strong></span></div>
             <div class="set-table-wrap"><table class="set-table"><thead><tr><th>Serie</th><th>Anterior</th>

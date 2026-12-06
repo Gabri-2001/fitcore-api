@@ -83,7 +83,8 @@ public class WorkoutPlanService {
 
         newPlan.setUser(user);
 
-        addStructure(newPlan, dayRequests == null ? List.of() : dayRequests);
+        requireTemplateMetadata(previousActivePlan,dayRequests);
+        addStructure(newPlan, dayRequests == null ? List.of() : dayRequests,previousActivePlan);
         if (previousActivePlan != null) {
             previousActivePlan.deactivate(endDateBefore(startDate, previousActivePlan.getStartDate()));
             newPlan.setPreviousPlan(previousActivePlan);
@@ -177,7 +178,8 @@ public class WorkoutPlanService {
                 current.getVersion() + 1, true, effectiveDate, null);
         revised.setUser(current.getUser());
         revised.setPreviousPlan(current);
-        addStructure(revised, dayRequests == null ? List.of() : dayRequests);
+        requireTemplateMetadata(current,dayRequests);
+        addStructure(revised, dayRequests == null ? List.of() : dayRequests,current);
         current.deactivate(endDateBefore(effectiveDate, current.getStartDate()));
         return workoutPlanRepository.save(revised);
     }
@@ -212,6 +214,7 @@ public class WorkoutPlanService {
                 .forEach(sourceDay -> {
                     WorkoutDay day = new WorkoutDay(sourceDay.getName(), sourceDay.getDayOrder(), sourceDay.getDayType());
                     day.setDayTypeManual(sourceDay.isDayTypeManual());
+                    day.copyTemplateOrigin(sourceDay);
                     sourceDay.getWorkoutExercises().stream()
                             .sorted(java.util.Comparator.comparing(WorkoutExercise::getExerciseOrder))
                             .forEach(sourceExercise -> day.addWorkoutExercise(sourceExercise.copyPrescription()));
@@ -222,7 +225,15 @@ public class WorkoutPlanService {
                 });
     }
 
-    private void addStructure(WorkoutPlan plan, List<CreateWorkoutDayRequest> dayRequests) {
+    private void requireTemplateMetadata(WorkoutPlan source,List<CreateWorkoutDayRequest> days){
+        if(source==null)return;
+        boolean hasMetadata=source.getWorkoutDays().stream().anyMatch(d->d.getSourceTemplateCode()!=null
+                ||d.getWorkoutExercises().stream().anyMatch(e->e.getExecutionInstructions()!=null||e.getRequirementNotes()!=null));
+        if(hasMetadata&&(days==null||days.isEmpty()||days.stream().anyMatch(d->d==null||!d.preservesTemplateMetadata())))
+            throw new BusinessRuleException("Actualiza el editor para conservar la procedencia e instrucciones de las plantillas");
+    }
+
+    private void addStructure(WorkoutPlan plan, List<CreateWorkoutDayRequest> dayRequests,WorkoutPlan source) {
         var dayOrders = new HashSet<Integer>();
         for (CreateWorkoutDayRequest dayRequest : dayRequests) {
             if (!dayOrders.add(dayRequest.getDayOrder())) {
@@ -230,6 +241,12 @@ public class WorkoutPlanService {
             }
             WorkoutDay day = new WorkoutDay(dayRequest.getName(), dayRequest.getDayOrder(), dayRequest.getDayType());
             day.setDayTypeManual(dayRequest.isDayTypeManual());
+            if(dayRequest.getSourceDayId()!=null){
+                if(source==null)throw new BusinessRuleException("El día de origen no pertenece al plan actual");
+                var original=source.getWorkoutDays().stream().filter(d->dayRequest.getSourceDayId().equals(d.getId()))
+                        .findFirst().orElseThrow(()->new BusinessRuleException("El día de origen no pertenece al plan actual"));
+                day.copyTemplateOrigin(original);
+            }
             var exerciseOrders = new HashSet<Integer>();
             for (var exerciseRequest : dayRequest.getExercises()) {
                 if (!exerciseOrders.add(exerciseRequest.getExerciseOrder())) {
@@ -257,6 +274,7 @@ public class WorkoutPlanService {
                             exerciseRequest.getTargetDurationMaxSeconds(),
                             exerciseRequest.getTargetRirMin(), exerciseRequest.getTargetRirMax());
                     exercise.configureCountingMode(exerciseRequest.getCountingMode());
+                    exercise.configureExecutionCues(exerciseRequest.getExecutionInstructions(),exerciseRequest.getRequirementNotes());
                 } catch (IllegalArgumentException ex) {
                     throw new BusinessRuleException(ex.getMessage());
                 }

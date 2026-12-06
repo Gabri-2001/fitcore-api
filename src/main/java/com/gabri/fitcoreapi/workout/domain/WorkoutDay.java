@@ -122,6 +122,24 @@ public class WorkoutDay extends BaseEntity {
         cardioBlocks.add(block);
     }
 
+    @Column(name="source_template_code",length=120)
+    private String sourceTemplateCode;
+    @Column(name="source_template_version")
+    private Integer sourceTemplateVersion;
+
+    public String getSourceTemplateCode() { return sourceTemplateCode; }
+    public Integer getSourceTemplateVersion() { return sourceTemplateVersion; }
+    /** Origin is historical provenance, not a claim that the current day still matches its source. */
+    public void recordTemplateOrigin(String code,Integer version) {
+        if(getId()!=null || sourceTemplateCode!=null)throw new IllegalStateException("Origin cannot be overwritten");
+        if(code==null||code.isBlank()||code.length()>120||version==null||version<1)
+            throw new IllegalArgumentException("Invalid template origin");
+        sourceTemplateCode=code;sourceTemplateVersion=version;
+    }
+    public void copyTemplateOrigin(WorkoutDay source) {
+        if(source.getSourceTemplateCode()!=null)recordTemplateOrigin(source.getSourceTemplateCode(),source.getSourceTemplateVersion());
+    }
+
     protected WorkoutDay() {
     }
 
