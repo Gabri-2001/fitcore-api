@@ -5,6 +5,11 @@ import com.gabri.fitcoreapi.common.exception.BusinessRuleException;
 import com.gabri.fitcoreapi.workout.domain.*;
 import com.gabri.fitcoreapi.workout.service.WeeklyProgramCatalogService;
 import com.gabri.fitcoreapi.workout.service.WeeklyProgramValidationService;
+import com.gabri.fitcoreapi.workout.service.WeeklyPlanDraftService;
+import com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService;
+import com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse;
+import java.time.LocalDate;
+import java.net.URI;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,10 +22,11 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/users/{userId}/workout-week-templates")
 @PreAuthorize("@userAccess.isCurrentUser(#userId)")
-@Tag(name="Weekly Workout Programs",description="Read-only versioned catalogue and compatibility previews")
+@Tag(name="Weekly Workout Programs",description="Versioned catalogue, compatibility previews and explicit plan imports")
 public class WorkoutWeekTemplateController {
     private final WeeklyProgramCatalogService catalog;
-    public WorkoutWeekTemplateController(WeeklyProgramCatalogService catalog){this.catalog=catalog;}
+    private final WeeklyPlanImportService imports;
+    public WorkoutWeekTemplateController(WeeklyProgramCatalogService catalog,WeeklyPlanImportService imports){this.catalog=catalog;this.imports=imports;}
 
     @GetMapping
     @Operation(summary="List eligible explicit program versions; availableDays is comma-separated relative positions")
@@ -53,6 +59,42 @@ public class WorkoutWeekTemplateController {
     @Operation(summary="Evaluate selected occurrences and constraints without creating or changing any plan")
     public WeeklyProgramCatalogService.Preview preview(@PathVariable Long userId,@PathVariable String code,
             @PathVariable String version,@RequestBody PreviewRequest request) {
+        var parsed=parseSelection(request);
+        return catalog.preview(code,positive(version,"version"),parsed.inventory(),parsed.preferences(),parsed.constraints());
+    }
+
+    public record PrepareRequest(PreviewRequest selection,String name,String description,LocalDate anchorDate) {}
+    public record ConfirmRequest(PrepareRequest draft,String confirmationFingerprint,Long expectedActivePlanId,
+                                 boolean confirmActivation,boolean acknowledgeWarnings,boolean acknowledgeInternalCandidate) {}
+    private record ParsedSelection(Set<TemplateCapability> inventory,Map<Integer,Map<Integer,Integer>> preferences,
+                                   WeeklyProgramValidationService.Constraints constraints) {}
+
+    @PostMapping("/{code}/versions/{version}/prepare-import")
+    @Operation(summary="Prepare an exact canonical import; does not write or activate a plan")
+    public WeeklyPlanImportService.Prepared prepareImport(@PathVariable Long userId,@PathVariable String code,
+            @PathVariable String version,@RequestBody PrepareRequest request){
+        return imports.prepare(userId,importRequest(code,version,request));
+    }
+
+    @PostMapping("/{code}/versions/{version}/confirm-import")
+    @Operation(summary="Revalidate and atomically activate a confirmed weekly plan revision")
+    public ResponseEntity<WorkoutPlanDetailResponse> confirmImport(@PathVariable Long userId,@PathVariable String code,
+            @PathVariable String version,@RequestBody ConfirmRequest request){
+        if(request==null)throw new BusinessRuleException("Import confirmation required");
+        var result=imports.confirm(userId,new WeeklyPlanImportService.Confirmation(importRequest(code,version,request.draft()),
+                request.confirmationFingerprint(),request.expectedActivePlanId(),request.confirmActivation(),
+                request.acknowledgeWarnings(),request.acknowledgeInternalCandidate()));
+        return ResponseEntity.created(URI.create("/api/users/"+userId+"/workout-plans/"+result.id())).body(result);
+    }
+
+    private static WeeklyPlanImportService.Request importRequest(String code,String version,PrepareRequest request){
+        if(request==null)throw new BusinessRuleException("Import draft required");
+        var parsed=parseSelection(request.selection());
+        return new WeeklyPlanImportService.Request(new WeeklyPlanDraftService.Selection(code,positive(version,"version"),
+                parsed.inventory(),parsed.preferences(),parsed.constraints(),request.anchorDate()),request.name(),request.description());
+    }
+
+    private static ParsedSelection parseSelection(PreviewRequest request){
         if(request==null||request.inventory()==null)throw new BusinessRuleException("Explicit inventory required");
         if(request.inventory().size()>TemplateCapability.values().length)throw new BusinessRuleException("Too many inventory entries");
         var inventory=EnumSet.noneOf(TemplateCapability.class);
@@ -84,7 +126,7 @@ public class WorkoutWeekTemplateController {
             throw new BusinessRuleException("Invalid weekly time budget");
         var constraints=new WeeklyProgramValidationService.Constraints(days,budgets,request.maxWeeklyMinutes(),
                 parse(WorkoutDayTemplate.ExperienceLevel.class,request.experienceLevel(),"experienceLevel"));
-        return catalog.preview(code,positive(version,"version"),inventory,preferences,constraints);
+        return new ParsedSelection(inventory,preferences,constraints);
     }
     private static boolean position(Integer value){return value!=null&&value>=1&&value<=7;}
     private static Set<Integer> positions(List<Integer> values) {

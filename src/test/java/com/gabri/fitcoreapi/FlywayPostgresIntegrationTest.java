@@ -30,6 +30,7 @@ class FlywayPostgresIntegrationTest {
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.flyway.enabled", () -> "true");
         registry.add("app.fitcore.weekly.internal-preview-enabled", () -> "true");
+        registry.add("app.fitcore.weekly.internal-import-enabled", () -> "true");
         registry.add("app.security.jwt.secret", () -> TEST_JWT_SECRET);
     }
 
@@ -2499,5 +2500,133 @@ class FlywayPostgresIntegrationTest {
         templateEntityManager.persist(plan);templateEntityManager.flush();
         org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 ()->jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE"));
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService weeklyImports;
+    @Autowired
+    com.gabri.fitcoreapi.user.repository.UserRepository weeklyUsers;
+    @Autowired
+    com.gabri.fitcoreapi.workout.repository.WorkoutPlanRepository weeklyPlans;
+    @Autowired
+    com.fasterxml.jackson.databind.ObjectMapper weeklyJson;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void weeklyImportPreparesWithoutWritesAndAtomicallyReplacesExactActivePlan(){
+        var user=new com.gabri.fitcoreapi.user.domain.User("Weekly import","weekly-import@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.flush();
+        var date=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        var old=generatedPlanService.createWorkoutPlan(user.getId(),"Original",null,date.minusDays(2));
+        templateEntityManager.flush();
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var selection=confirmedWeek("fitcore-beginner-week-conditioning",1,all,date);
+        var request=new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Request(selection,"My week",null);
+        long before=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        long sessions=jdbcTemplate.queryForObject("select count(*) from workout_sessions",Long.class);
+        var prepared=weeklyImports.prepare(user.getId(),request);
+        assertEquals(prepared.confirmationFingerprint(),weeklyImports.prepare(user.getId(),request).confirmationFingerprint());
+        assertEquals(old.getId(),prepared.activePlan().id());
+        org.junit.jupiter.api.Assertions.assertTrue(prepared.replacesActivePlan());
+        org.junit.jupiter.api.Assertions.assertTrue(prepared.internalCandidate());
+        org.junit.jupiter.api.Assertions.assertFalse(prepared.draft().active());
+        assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+        var result=weeklyImports.confirm(user.getId(),new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(
+                request,prepared.confirmationFingerprint(),old.getId(),true,true,true));
+        jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");
+        assertEquals(before+1,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+        assertEquals(sessions,jdbcTemplate.queryForObject("select count(*) from workout_sessions",Long.class));
+        assertEquals(old.getPlanGroupId(),result.planGroupId());
+        assertEquals(2,result.version());
+        assertEquals("My week",result.name());
+        assertEquals(java.util.List.of(1,3,5),result.days().stream().map(d->d.weekPosition()).toList());
+        assertEquals(8,result.days().getFirst().plannedExerciseSets());
+        assertEquals(3,result.days().get(1).cardioBlocks().size());
+        assertEquals(date.minusDays(1),old.getEndDate());
+        org.junit.jupiter.api.Assertions.assertFalse(old.isActive());
+        assertEquals(result.id(),generatedPlanService.getActiveWorkoutPlan(user.getId()).getId());
+        assertEquals(old.getId(),generatedPlanService.getActiveWorkoutPlan(user.getId()).getPreviousPlan().getId());
+        // Replay cannot create another revision; expected active id and fingerprint no longer match.
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->weeklyImports.confirm(user.getId(),new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(
+                request,prepared.confirmationFingerprint(),old.getId(),true,true,true)));
+        assertEquals(before+1,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void weeklyImportRejectsMissingAcknowledgementAndStaleOrAlteredDraft(){
+        var user=new com.gabri.fitcoreapi.user.domain.User("Weekly import guard","weekly-guard@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.flush();
+        var date=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var selection=confirmedWeek("fitcore-beginner-week-full-body-2",2,all,date);
+        var request=new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Request(selection,"My week",null);
+        var prepared=weeklyImports.prepare(user.getId(),request);
+        org.junit.jupiter.api.Assertions.assertNull(prepared.activePlan());
+        org.junit.jupiter.api.Assertions.assertTrue(prepared.warningsRequireAcknowledgement());
+        var changed=new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Request(selection,"Changed",null);
+        for(var confirmation:java.util.List.of(
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(request,prepared.confirmationFingerprint(),null,false,true,true),
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(request,prepared.confirmationFingerprint(),null,true,false,true),
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(request,prepared.confirmationFingerprint(),null,true,true,false),
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(changed,prepared.confirmationFingerprint(),null,true,true,true),
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService.Confirmation(request,prepared.confirmationFingerprint(),99L,true,true,true))){
+            org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                    ()->weeklyImports.confirm(user.getId(),confirmation));
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(weeklyPlans.findByUserAndActiveTrue(user).isEmpty());
+        var local=new org.springframework.mock.env.MockEnvironment();local.setActiveProfiles("local");
+        var prod=new org.springframework.mock.env.MockEnvironment();prod.setActiveProfiles("local","prod");
+        for(var denied:java.util.List.of(
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService(weeklyDrafts,weeklyUsers,weeklyPlans,weeklyJson,false,local),
+                new com.gabri.fitcoreapi.workout.service.WeeklyPlanImportService(weeklyDrafts,weeklyUsers,weeklyPlans,weeklyJson,true,prod))){
+            org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                    ()->denied.prepare(user.getId(),request));
+        }
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void weeklyImportRoutesRequireOwnershipAndExplicitConfirmation() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Weekly API import","weekly-api-import@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other import","weekly-api-other@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);
+        templateEntityManager.persist(new com.gabri.fitcoreapi.auth.domain.UserCredential(user,"test-hash",
+                com.gabri.fitcoreapi.auth.domain.UserRole.USER));
+        templateEntityManager.flush();
+        var bearer="Bearer "+templateJwt.generateToken(org.springframework.security.core.userdetails.User.withUsername(user.getEmail())
+                .password("test-hash").roles("USER").build());
+        var route="/api/users/"+user.getId()+"/workout-week-templates/fitcore-beginner-week-conditioning/versions/1";
+        var foreign=route.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/");
+        var date=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        var inventory=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var selection=confirmedWeek("fitcore-beginner-week-conditioning",1,inventory,date);
+        var preferences=new java.util.ArrayList<java.util.Map<String,Integer>>();
+        selection.preferences().forEach((day,steps)->steps.forEach((step,option)->preferences.add(java.util.Map.of(
+                "dayIndex",day,"stepOrder",step,"optionOrder",option))));
+        var draft=java.util.Map.of("name","API week","anchorDate",date.toString(),"selection",java.util.Map.of(
+                "inventory",inventory.stream().map(Enum::name).toList(),"preferences",preferences));
+        String body=weeklyJson.writeValueAsString(draft);
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(foreign+"/prepare-import")
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        var response=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route+"/prepare-import")
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.days.length()").value(3))
+                .andReturn().getResponse().getContentAsString();
+        String fingerprint=weeklyJson.readTree(response).get("confirmationFingerprint").asText();
+        String confirm=weeklyJson.writeValueAsString(java.util.Map.of("draft",draft,"confirmationFingerprint",fingerprint,
+                "confirmActivation",true,"acknowledgeWarnings",true,"acknowledgeInternalCandidate",true));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route+"/confirm-import")
+                .header("Authorization",bearer).contentType("application/json").content(confirm))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.active").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.days[1].weekPosition").value(3))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.sourceWeekTemplateVersion").value(1));
+        jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");
+        assertEquals(1,weeklyPlans.findByUserAndActiveTrue(user).orElseThrow().getVersion());
+        org.junit.jupiter.api.Assertions.assertTrue(weeklyPlans.findByUserAndActiveTrue(other).isEmpty());
     }
 }
