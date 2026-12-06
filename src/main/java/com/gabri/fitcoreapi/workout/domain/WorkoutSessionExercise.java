@@ -31,6 +31,10 @@ public class WorkoutSessionExercise extends BaseEntity {
     @JoinColumn(name = "exercise_variant_id", nullable = false)
     private ExerciseVariant exerciseVariant;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "workout_session_circuit_id")
+    private WorkoutSessionCircuit circuit;
+
     @Column(nullable = false)
     private boolean completed;
 
@@ -140,6 +144,27 @@ public class WorkoutSessionExercise extends BaseEntity {
         this.notes = notes;
     }
 
+    static WorkoutSessionExercise circuitStation(WorkoutExercise planned, WorkoutSessionCircuit circuit) {
+        java.util.Objects.requireNonNull(planned.getExerciseVariant(), "Circuit station needs a variant");
+        CircuitRules.validateStation(planned.getSets(),planned.getRestSeconds());
+        if (!circuit.contains(planned.getExerciseOrder()))
+            throw new IllegalArgumentException("Station outside circuit");
+        var station = new WorkoutSessionExercise(planned,planned.getExerciseVariant(),0,
+                false,0,0,null,null,null,null);
+        station.circuit = circuit;
+        station.plannedSets = circuit.getRounds();
+        String mode = "BODYWEIGHT".equals(planned.getExerciseVariant().getResistanceSource())
+                ? "BODYWEIGHT" : "EXTERNAL_LOAD";
+        for (int round=1; round<=circuit.getRounds(); round++) {
+            var log = new ExerciseSetLog(station,round,null,null,null,null,false,null);
+            log.updateMetrics(null,null,null,null,mode);
+            station.addSetLog(log);
+        }
+        return station;
+    }
+
+    public WorkoutSessionCircuit getCircuit() { return circuit; }
+
     public void setWorkoutSession(WorkoutSession workoutSession) {
         this.workoutSession = workoutSession;
     }
@@ -175,6 +200,8 @@ public class WorkoutSessionExercise extends BaseEntity {
     }
 
     public void updateRestSeconds(Integer restSeconds) {
+        if (circuit != null && !Integer.valueOf(0).equals(restSeconds))
+            throw new IllegalArgumentException("Circuit stations use circuit-owned rest");
         if (restSeconds == null || restSeconds < 0 || restSeconds > 3600) {
             throw new IllegalArgumentException("Rest duration must be between 0 and 3600 seconds");
         }

@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(47, version);
+        assertEquals(48, version);
     }
 
     @Autowired
@@ -368,6 +368,60 @@ class FlywayPostgresIntegrationTest {
         assertEquals(java.util.List.of(1,2,4),loaded.getExecutionBlocks().stream().map(b->b.order()).toList());
         assertEquals(3,loaded.getWorkoutExercises().size());
         assertEquals(sessions,jdbcTemplate.queryForObject("select count(*) from workout_sessions",Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsCircuitExecutionWithExistingRoundLogsAndRestoresProgress() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Circuit execution","v48-circuit@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan=new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Circuit plan",null,1,true,java.time.LocalDate.of(2026,12,6),null);
+        plan.setUser(user);
+        var day=new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Circuit",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED);
+        var variant=variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var first=new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,8,0,1);
+        first.configureTargetExtensions(12,null,2,3);
+        day.addWorkoutExercise(first);
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,10,0,2));
+        day.addCircuit("A",1,2,3,30,90,"Control");
+        plan.addWorkoutDay(day);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var session=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(java.time.LocalDate.of(2026,12,6),
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(user);
+        session.setWorkoutDay(day);
+        var circuit=session.addCircuit(day.getCircuits().getFirst());
+        var firstLog=circuit.sequence().getFirst().log();
+        firstLog.update(1,new java.math.BigDecimal("20.00"),10,2,null,true,null);
+        firstLog.getWorkoutSessionExercise().synchronizeSetSummary();
+        templateEntityManager.persist(session);
+        templateEntityManager.flush();
+        var id=session.getId();
+        var circuitId=circuit.getId();
+        templateEntityManager.clear();
+        var loaded=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,id);
+        var restored=loaded.getCircuits().getFirst();
+        assertEquals(circuitId,restored.getId());
+        assertEquals("A",restored.getName());
+        assertEquals(6L,restored.progress().total());
+        assertEquals(1L,restored.progress().performed());
+        assertEquals(1,restored.progress().next().round());
+        assertEquals(2,restored.progress().next().station());
+        assertEquals(90,restored.progress().next().restAfterSeconds());
+        assertEquals(12,restored.getStations().getFirst().getPlannedRepsMax());
+        assertEquals(3,restored.getStations().getFirst().getPlannedSets());
+        assertEquals(2,loaded.getSessionExercises().size());
+        assertEquals(6,jdbcTemplate.queryForObject("""
+                select count(*) from exercise_set_logs l
+                join workout_session_exercises e on e.id=l.workout_session_exercise_id
+                where e.workout_session_id=?
+                """,Integer.class,id));
+        org.junit.jupiter.api.Assertions.assertNull(restored.progress().next().log().getReps());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,()->loaded.complete(java.time.Instant.now()));
     }
 
     @Test

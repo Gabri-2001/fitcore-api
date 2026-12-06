@@ -73,6 +73,36 @@ public class WorkoutSession extends BaseEntity {
     @OrderBy("blockOrder ASC")
     private List<WorkoutSessionCardioBlock> cardioBlocks = new ArrayList<>();
 
+    @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("firstExerciseOrder ASC")
+    private List<WorkoutSessionCircuit> circuits = new ArrayList<>();
+
+    /** A circuit is copied from the linked day once. No measured values are initialized. */
+    public WorkoutSessionCircuit addCircuit(WorkoutDayCircuit planned) {
+        requireInProgress();
+        if (workoutDay == null || !workoutDay.getCircuits().contains(planned))
+            throw new IllegalArgumentException("Circuit must belong to the linked workout day");
+        var block = workoutDay.getExecutionBlocks().stream()
+                .filter(b -> b.circuit() == planned).findFirst().orElseThrow();
+        if (circuits.stream().anyMatch(c -> c.getFirstExerciseOrder() <= planned.getLastExerciseOrder()
+                && c.getLastExerciseOrder() >= planned.getFirstExerciseOrder()) ||
+                sessionExercises.stream().anyMatch(e -> e.getPlannedExerciseOrder() != null
+                        && planned.contains(e.getPlannedExerciseOrder())) ||
+                cardioBlocks.stream().anyMatch(c -> planned.contains(c.getBlockOrder())))
+            throw new IllegalArgumentException("Circuit positions already imported");
+        var circuit = new WorkoutSessionCircuit(this, planned);
+        // Build locally before modifying the aggregate, so validation failures leave no partial import.
+        var stations = block.steps().stream()
+                .map(step -> WorkoutSessionExercise.circuitStation(step.exercise(), circuit)).toList();
+        circuits.add(circuit);
+        stations.forEach(this::addSessionExercise);
+        return circuit;
+    }
+
+    public List<WorkoutSessionCircuit> getCircuits() {
+        return circuits.stream().sorted(java.util.Comparator.comparingInt(WorkoutSessionCircuit::getFirstExerciseOrder)).toList();
+    }
+
     protected WorkoutSession() {
     }
 
@@ -205,6 +235,8 @@ public class WorkoutSession extends BaseEntity {
         }
         if (cardioBlocks.stream().anyMatch(b -> b.getStatus() == WorkoutSessionCardioBlock.Status.PENDING))
             throw new IllegalStateException("Resolve pending cardio blocks before completing the session");
+        if (circuits.stream().anyMatch(c -> !c.progress().completed()))
+            throw new IllegalStateException("Resolve circuit stations before completing the session");
         this.status = WorkoutSessionStatus.COMPLETED;
         this.completedAt = completionTime;
     }
