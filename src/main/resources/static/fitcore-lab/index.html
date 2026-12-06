@@ -1295,6 +1295,17 @@
 <dialog id="rest-finished-dialog" class="rest-finished-dialog">
     <div class="rest-finished-icon">✓</div><p class="eyebrow">DESCANSO TERMINADO</p><h2>Listo para la siguiente serie</h2><p><strong id="rest-finished-exercise"></strong><br>El tiempo de recuperación ha terminado.</p><button id="rest-finished-close" type="button" class="button button-primary button-block">Continuar entrenamiento</button>
 </dialog>
+<dialog id="plan-circuit-dialog" class="compact-dialog plan-circuit-dialog" aria-labelledby="plan-circuit-title">
+<form id="plan-circuit-form">
+<div class="dialog-heading compact"><div><p class="eyebrow">PLANIFICACIÓN · CIRCUITOS</p><h2 id="plan-circuit-title">Añadir circuito</h2><p>Agrupa ejercicios consecutivos del día y repítelos por rondas.</p></div><button type="button" class="icon-button" data-close-circuit aria-label="Cerrar">×</button></div>
+<div class="circuit-form-body">
+<label>Nombre<input id="circuit-name" maxlength="120" required></label>
+<div class="circuit-form-grid"><label>Primera estación<select id="circuit-first" required></select></label><label>Última estación<select id="circuit-last" required></select></label><label>Rondas<input id="circuit-rounds" type="number" min="1" max="30" step="1" required></label><label>Entre estaciones (s)<input id="circuit-transition" type="number" min="0" max="2147483647" step="1" required></label><label>Entre rondas (s)<input id="circuit-rest" type="number" min="0" max="2147483647" step="1" required></label></div>
+<label>Instrucciones (opcional)<textarea id="circuit-instructions" maxlength="1000" rows="2"></textarea></label>
+<div id="circuit-preview" class="circuit-preview" aria-live="polite"></div>
+<label class="check-row"><input id="circuit-confirm" type="checkbox" required><span>Acepto ajustar las estaciones seleccionadas a una serie por ronda y descanso individual cero. Al desagrupar, estos valores se mantienen.</span></label>
+</div><div class="dialog-actions"><p id="circuit-error" role="alert"></p><button type="button" class="button button-secondary" data-close-circuit>Cancelar</button><button type="submit" class="button button-primary">Guardar circuito</button></div>
+</form></dialog>
 <script src="./exercise-variant-ui.js" defer></script>
 <script src="./exercise-picker-search.js" defer></script>
 <script src="./exercise-progress-ui.js" defer></script>
@@ -1308,6 +1319,7 @@
 <script src="./equipment-picker-icons.js" defer></script>
 <script src="./session-cardio.js" defer></script>
 <script src="./endurance-history.js" defer></script>
+<script src="./plan-circuits.js" defer></script>
 <script src="./app.js" defer></script>
 
 

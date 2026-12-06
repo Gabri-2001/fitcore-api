@@ -19,8 +19,10 @@
         let hasTimedExercise=false,assumedRestPeriods=0,configuredRestPeriods=0;
         const restCategoryFor=typeof options.restCategoryFor==='function'
             ? options.restCategoryFor:()=> 'GENERAL';
-        for(const e of exercises) {
-            const sets=Number(e.sets);
+        let previousCircuit=null,blocks=0;
+        for(const [index,e] of exercises.entries()) {
+            const circuit=options.stationCircuits?.[index]||null;
+            const sets=Number(circuit?.rounds??e.sets);
             if(!Number.isInteger(sets)||sets<1) {missingTargets=true;continue;}
             plannedSets+=sets;
             const timed=unitFor(e.exerciseVariantCode)==='SECONDS';
@@ -32,6 +34,8 @@
                 continue;
             }
             quantified++;
+            if(!circuit||previousCircuit!==circuit)blocks++;
+            previousCircuit=circuit;
             const factor=e.countingMode==='PER_SIDE'?2:1;
             if(timed) {
                 low+=sets*target*factor;
@@ -42,7 +46,7 @@
                 high+=sets*upper*4*factor;
             }
             // No need to rest after the last set of an exercise.
-            const pauses=Math.max(0,sets-1);
+            const pauses=circuit?0:Math.max(0,sets-1);
             if(!pauses)continue;
             const rest=e.restSeconds;
             const specified=rest!=null&&rest!==''&&
@@ -73,10 +77,11 @@
         }
         low+=cardioLow;high+=cardioHigh;
         // Switching exercise: preparation and movement between stations.
-        if(quantified>1) {
-            low+=(quantified-1)*30;
-            high+=(quantified-1)*60;
+        if(blocks>1) {
+            low+=(blocks-1)*30;
+            high+=(blocks-1)*60;
         }
+        low+=options.circuitRest||0;high+=options.circuitRest||0;
         const minMinutes=Math.max(1,Math.floor(low/60));
         const maxMinutes=Math.ceil(high/60);
         const durationLabel=!(quantified+cardioQuantified)?'—':
@@ -90,6 +95,7 @@
                   'Con el temporizador apagado se estiman pausas de 1–3 min '+
                   'según el patrón del ejercicio; no se activa ningún temporizador. ':'')+
               (cardioQuantified?'Incluye cardio planificado; no estima transiciones adicionales de cardio. ':'')+
+              (options.stationCircuits?.some(Boolean)?'Incluye todas las rondas y las pausas propias del circuito. No estima pausas extra dentro de circuitos. ':'')+
               'No incluye calentamiento adicional ni esperas por material o máquinas.'+
               (missingTargets?' Faltan datos en algún ejercicio.':'');
         return {

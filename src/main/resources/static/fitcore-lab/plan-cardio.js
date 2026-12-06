@@ -34,29 +34,38 @@
         return steps;
     }
     function apply(day,steps){
+        const old=ordered(day),changes=[];
+        for(const circuit of day.circuits||[]){
+            const members=old.slice(circuit.firstExerciseOrder-1,circuit.lastExerciseOrder).map(s=>s.value);
+            const positions=steps.map((s,i)=>members.includes(s.value)?i+1:0).filter(Boolean);
+            if(positions.length<2||positions.at(-1)-positions[0]+1!==positions.length)return false;
+            changes.push([circuit,positions[0],positions.at(-1)]);
+        }
+        changes.forEach(([c,first,last])=>{c.firstExerciseOrder=first;c.lastExerciseOrder=last;});
         day.exercises=steps.filter(s=>s.kind==='exercise').map(s=>s.value);
         day.cardioBlocks=steps.flatMap((s,i)=>{
             if(s.kind!=='cardio')return [];
             s.value.blockOrder=i+1;
             return [s.value];
         });
+        return true;
     }
-    function append(day,kind,value){apply(day,[...ordered(day),{kind,value}]);}
+    function append(day,kind,value){return apply(day,[...ordered(day),{kind,value}]);}
     function remove(day,kind,index){
         const steps=ordered(day);
-        apply(day,steps.filter(s=>!(s.kind===kind&&s.index===index)));
+        return apply(day,steps.filter(s=>!(s.kind===kind&&s.index===index)));
     }
     function move(day,kind,index,delta){
         const steps=ordered(day),from=steps.findIndex(s=>s.kind===kind&&s.index===index);
         const to=from+delta;
         if(from<0||to<0||to>=steps.length)return false;
-        const [step]=steps.splice(from,1);steps.splice(to,0,step);apply(day,steps);return true;
+        const [step]=steps.splice(from,1);steps.splice(to,0,step);return apply(day,steps);
     }
     function reorder(day,indices){
         const steps=ordered(day);
         if(indices.length!==steps.length||new Set(indices).size!==steps.length||
            indices.some(i=>!Number.isInteger(i)||i<0||i>=steps.length))return false;
-        apply(day,indices.map(i=>steps[i]));return true;
+        return apply(day,indices.map(i=>steps[i]));
     }
     function serialize(day,exercisePayload){
         const exercises=[],cardioBlocks=[];
@@ -107,7 +116,7 @@
     function placeCardio(day,block,position){
         const steps=ordered(day),index=steps.findIndex(s=>s.kind==='cardio'&&s.value===block);
         if(index<0||!Number.isInteger(position)||position<1||position>steps.length)return false;
-        const [item]=steps.splice(index,1);steps.splice(position-1,0,item);apply(day,steps);return true;
+        const [item]=steps.splice(index,1);steps.splice(position-1,0,item);return apply(day,steps);
     }
     function distanceToMeters(value,unit){
         if(!['km','m'].includes(unit)||String(value).trim()==='')return null;

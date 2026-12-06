@@ -475,8 +475,8 @@ function variantName(code) {
 function addPlanDay(source = null) {
     syncPlanEditor();
     state.planDays.push(source ? {
-        id: source.id, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,...FitCorePlanTargets.extensions(x)}))
-    } : {name:'Nueva sesión', dayType:'FULL_BODY', dayTypeManual:false, exercises:[],cardioBlocks:[]});
+        id: source.id, name:source.name, dayType:source.dayType, dayTypeManual:source.dayTypeManual ?? true, circuits:FitCorePlanCircuits.copy(source.circuits), cardioBlocks:FitCorePlanCardio.copyBlocks(source.cardioBlocks), exercises:(source.exercises || []).map(x => ({id:x.id, exerciseVariantCode:x.exerciseVariantCode, sets:x.sets, reps:x.reps, targetDurationSeconds:x.targetDurationSeconds, targetDistanceMeters:x.targetDistanceMeters, restSeconds:x.restSeconds,...FitCorePlanTargets.extensions(x)}))
+    } : {name:'Nueva sesión', dayType:'FULL_BODY', dayTypeManual:false, exercises:[],cardioBlocks:[],circuits:[]});
     state.selectedPlanDayIndex = state.planDays.length - 1;
     renderPlanMode();
 }
@@ -595,12 +595,12 @@ async function refreshPlanDayClassification(dayIndex,updateUI=true){
         if(updateUI&&dayIndex===state.selectedPlanDayIndex)updatePlanClassificationVisuals();
         return null;
     }
-    const signature=JSON.stringify([(day.exercises||[]).map(e=>[e.exerciseVariantCode,e.sets]),day.cardioBlocks||[]]);
+    const signature=JSON.stringify([FitCorePlanCircuits.effective(day).map(e=>[e.exerciseVariantCode,e.sets]),day.cardioBlocks||[]]);
     if(day._classificationSignature===signature&&day.classification){
         if(updateUI&&dayIndex===state.selectedPlanDayIndex)updatePlanClassificationVisuals();
         return day.classification;
     }
-    const inputs=await Promise.all((day.exercises||[]).map(async item=>{
+    const inputs=await Promise.all(FitCorePlanCircuits.effective(day).map(async item=>{
         const variant=state.variants.find(v=>v.code===item.exerciseVariantCode);
         const exercise=state.exercises.find(e=>e.code===variant?.exerciseCode);
         if(!variant||!exercise)return {code:item.exerciseVariantCode,sets:item.sets};
@@ -610,7 +610,7 @@ async function refreshPlanDayClassification(dayIndex,updateUI=true){
             activations:response.failed?null:response.rows};
     }));
     if(state.planDays[dayIndex]!==day||
-        JSON.stringify([(day.exercises||[]).map(e=>[e.exerciseVariantCode,e.sets]),day.cardioBlocks||[]])!==signature)return null;
+        JSON.stringify([FitCorePlanCircuits.effective(day).map(e=>[e.exerciseVariantCode,e.sets]),day.cardioBlocks||[]])!==signature)return null;
     const outcome=FitCorePlanCardio.classification(FitCoreDayClassifier.classify(inputs),day);
     day.classification=outcome;
     day._classificationSignature=signature;
@@ -720,6 +720,8 @@ function refreshPlanSessionSummary() {
     if(!day || !$('plan-session-exercise-count'))return;
     const result=FitCorePlanSummary.summarize(day.exercises,exerciseDefaultUnit,{
         cardioBlocks:day.cardioBlocks||[],
+        stationCircuits:day.exercises.map((_,i)=>FitCorePlanCircuits.station(day,i)),
+        circuitRest:(day.circuits||[]).reduce((sum,c)=>sum+FitCorePlanCircuits.rest(c),0),
         restCategoryFor:variantCode=>{
             const variant=state.variants.find(v=>v.code===variantCode);
             const exercise=state.exercises.find(e=>e.code===variant?.exerciseCode);
@@ -754,30 +756,17 @@ function refreshPlanSessionSummary() {
             : result.hasTimedExercise
                 ? 'Los ejercicios isométricos se planifican por tiempo, no por repeticiones.'
                 : '';
-    const cardioNote=result.cardioCount?' Incluye el tiempo cardiovascular programado; el registro de sesiones con cardio aún no está habilitado.':'';
+    const cardioNote=result.cardioCount?' Incluye el tiempo cardiovascular programado.':'';
     notice.hidden=!(message||cardioNote);
     notice.textContent=(message+cardioNote).trim();
 }
 
-function planHasSavedCircuits(){
-    return !!state.activePlan?.days?.some(day=>day.circuits?.length);
-}
 function renderPlanDays() {
     const container=$('plan-days');
-    const readOnly=planHasSavedCircuits();
-    $('plan-save').disabled=readOnly;
-    $('plan-configure').disabled=readOnly;
-    $('plan-week-muscles').disabled=readOnly;
-    $('plan-day-tabs').closest('.plan-days-panel').hidden=readOnly;
-    if(readOnly){
-        renderPlanHeader();
-        container.innerHTML='<article class="panel" style="padding:20px"><h3>Plan con circuitos · Solo lectura</h3><p>El editor de circuitos aún no está disponible. Tu plan guardado no se modificará.</p>'+
-            state.activePlan.days.map(day=>'<section class="session-card" style="padding:16px;margin-top:12px"><h4>'+escapeHtml(day.name)+'</h4><p>'+
-                Number(day.plannedExerciseSets)+' series planificadas · '+(day.cardioBlocks||[]).length+' bloques de cardio</p>'+
-                (day.circuits||[]).map(c=>'<div class="session-planned-target"><strong>'+escapeHtml(c.name)+'</strong> · '+Number(c.stationCount)+' estaciones · '+Number(c.rounds)+' rondas · pasos '+Number(c.firstExerciseOrder)+'–'+Number(c.lastExerciseOrder)+'<br>Descansos: '+Number(c.transitionRestSeconds)+' s entre estaciones · '+Number(c.roundRestSeconds)+' s entre rondas</div>').join('')+
-                '<p>'+escapeHtml((day.exercises||[]).map(e=>e.exerciseVariantName||e.exerciseVariantCode).join(' · '))+'</p></section>').join('')+'</article>';
-        return;
-    }
+    $('plan-save').disabled=false;
+    $('plan-configure').disabled=false;
+    $('plan-week-muscles').disabled=false;
+    $('plan-day-tabs').closest('.plan-days-panel').hidden=false;
     if(!state.planDays.length) {
         container.innerHTML='<div class="empty-state large plan-empty"><strong>Tu plan todavía no tiene días</strong><span>Añade el primero para empezar a organizar tu rutina.</span><button class="button button-primary" data-empty-add-day>+ Añadir día</button></div>';
         renderPlanDayTabs();
@@ -811,6 +800,7 @@ function renderPlanDays() {
                         <button type="button" class="button ${sections.cardioOnly?'button-primary':'button-secondary'}" data-add-plan-cardio aria-haspopup="dialog" aria-controls="plan-cardio-dialog" ${day.dayType==='REST'&&day.dayTypeManual!==false?'disabled':''}>
                             <span class="plan-cardio-button-icon">${planDayIcon('CARDIO')}</span><span>Añadir cardio</span>
                         </button>
+                        <button type="button" class="button button-secondary" data-add-plan-circuit ${day.dayType==='REST'||day.exercises.length<2?'disabled':''}>＋ Añadir circuito</button>
                         <button type="button" class="button ${sections.cardioOnly?'button-secondary':'button-primary'}" data-add-plan-exercise>
                             ＋ Añadir ejercicio
                         </button>
@@ -822,7 +812,7 @@ function renderPlanDays() {
                         <span>Reps / Tiempo</span><span>RIR</span><span>Descanso</span><span>Acciones</span>
                     </div>
                     <div class="day-exercises" data-plan-section="exercise">${day.exercises.length
-                        ? day.exercises.map((exercise,index)=>exerciseEditor(exercise,index,index)).join('')
+                        ? renderCircuitExerciseRows(day)
                         : '<div class="plan-day-no-exercises"><strong>Aún no hay ejercicios en este día</strong><span>Añade ejercicios si quieres planificar fuerza o movilidad.</span></div>'}</div>
                 </div>`:''}
                 ${sections.cardio?`<section class="plan-cardio-section${sections.cardioOnly?' is-cardio-only':''}" aria-label="Actividades cardiovasculares">
@@ -900,6 +890,7 @@ function startPlanDrag(event) {
 
     if (!grip || !grip.closest('#view-plans')) return;
     if (planDragState) return;
+    if(grip.classList.contains('plan-exercise-grip')&&state.planDays[state.selectedPlanDayIndex]?.circuits?.length)return;
 
     const isDay = grip.classList.contains(
         'plan-day-grip'
@@ -1353,6 +1344,7 @@ function planFixedRepsStepper(value) {
         '<button type="button" data-step-field="reps" data-step="1" aria-label="Aumentar repeticiones">＋</button></div>';
 }
 function exerciseEditor(exercise, index, stepIndex=index) {
+    const station=FitCorePlanCircuits.station(state.planDays[state.selectedPlanDayIndex],index);
     const variant = state.variants.find(item => item.code === exercise.exerciseVariantCode);
     const base = state.exercises.find(item => item.code === variant?.exerciseCode);
     const title = variant ? FitCoreVariantUI.variantTitle(base, variant) : base?.name || 'Selecciona un ejercicio';
@@ -1386,10 +1378,10 @@ function exerciseEditor(exercise, index, stepIndex=index) {
     </span>
 <button type="button" data-move="-1" aria-label="Subir ejercicio">↑</button><button type="button" data-move="1" aria-label="Bajar ejercicio">↓</button></div>
         <div class="plan-exercise-identity">${thumb}<div><input data-exercise-code type="hidden" value="${escapeHtml(exercise.exerciseVariantCode || '')}"><strong class="plan-exercise-name">${escapeHtml(title)}</strong><small>${escapeHtml(details)}</small></div></div>
-        ${planStepper('sets', exercise.sets || 3, 1, '', 'series')}
+        ${station?'<div class="circuit-fixed-cell"><input type="hidden" data-exercise-sets value="1"><strong>1</strong><small>por ronda</small></div>':planStepper('sets', exercise.sets || 3, 1, '', 'series')}
         ${quickTarget}
         ${quickRir}
-        ${planRestPicker(exercise.restSeconds ?? 0)}
+        ${station?'<div class="circuit-fixed-cell"><input type="hidden" data-exercise-rest value="0"><small>Del circuito</small></div>':planRestPicker(exercise.restSeconds ?? 0)}
         <div class="plan-row-menu">
             <button class="plan-row-actions" type="button" data-plan-row-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" aria-label="Acciones para ${escapeHtml(title)}">•••</button>
             <div class="plan-row-action-menu" id="${menuId}" role="menu" hidden>
@@ -1766,7 +1758,7 @@ async function removePlanExercise(dayIndex, exerciseIndex) {
     );
     if (!confirmed) return;
 
-    FitCorePlanCardio.remove(day,'exercise',exerciseIndex);
+    if(!FitCorePlanCardio.remove(day,'exercise',exerciseIndex))return toast('El circuito necesita al menos dos estaciones. Desagrúpalo primero.',true);
     state.selectedPlanDayIndex = dayIndex;
     renderPlanMode();
     toast('Ejercicio eliminado del borrador. Guarda el plan para conservar el cambio.');
@@ -1877,7 +1869,7 @@ function applyPlanEditDraft() {
         return false;
     }
 
-    if(!automatic&&typeInput.value==='REST'&&day.cardioBlocks?.length){toast('Elimina los bloques de cardio antes de clasificar el día como descanso.',true);return false;}
+    if(!automatic&&typeInput.value==='REST'&&(day.cardioBlocks?.length||day.circuits?.length)){toast('Elimina los bloques de cardio y circuitos antes de clasificar el día como descanso.',true);return false;}
     day.name = nameInput.value.trim();
     day.dayTypeManual=!automatic;
     if(!automatic)day.dayType=typeInput.value;
@@ -1944,7 +1936,7 @@ function duplicateSelectedPlanDay(index=state.selectedPlanDayIndex) {
         name: `${day.name} (copia)`,
         dayType: day.dayType,
         dayTypeManual: day.dayTypeManual ?? true,
-        cardioBlocks:FitCorePlanCardio.copyBlocks(day.cardioBlocks),
+        cardioBlocks:FitCorePlanCardio.copyBlocks(day.cardioBlocks), circuits:FitCorePlanCircuits.copy(day.circuits),
 
         // Copiar los ejercicios sin reutilizar
         // los identificadores de base de datos
@@ -2010,13 +2002,13 @@ async function deleteSelectedPlanDay(index=state.selectedPlanDayIndex){
 
 function planPayload() {
     syncPlanEditor();
-    return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di) => ({name:day.name, dayOrder:di+1, dayType:day.dayType, dayTypeManual:day.dayTypeManual !== false, ...FitCorePlanCardio.serialize(day,e=>({exerciseVariantCode:e.exerciseVariantCode,sets:e.sets,reps:e.reps,targetDurationSeconds:e.targetDurationSeconds,targetDistanceMeters:e.targetDistanceMeters,restSeconds:e.restSeconds,...FitCorePlanTargets.extensions(e)}))}))};
+    return {name:$('plan-name').value.trim(), description:$('plan-description').value.trim() || null, days:state.planDays.map((day,di) => ({name:day.name, dayOrder:di+1, dayType:day.dayType, dayTypeManual:day.dayTypeManual !== false, circuits:FitCorePlanCircuits.copy(day.circuits), ...FitCorePlanCardio.serialize(day,e=>({exerciseVariantCode:e.exerciseVariantCode,sets:e.sets,reps:e.reps,targetDurationSeconds:e.targetDurationSeconds,targetDistanceMeters:e.targetDistanceMeters,restSeconds:e.restSeconds,...FitCorePlanTargets.extensions(e)}))}))};
 }
 
 async function savePlan() {
     if (!requireAuth()) return;
-    if(planHasSavedCircuits())return toast('El editor de circuitos aún no está disponible.',true);
     syncPlanEditor();
+    if(state.planDays.some(day=>!FitCorePlanCircuits.valid(day)))return toast('Revisa la estructura de los circuitos.',true);
     const invalidDuration=document.querySelector('.plan-day-editor [data-exercise-durationSeconds]:invalid');
     if(invalidDuration){
         invalidDuration.focus();
@@ -2024,6 +2016,7 @@ async function savePlan() {
     }
     await Promise.all(state.planDays.map((day,index)=>refreshPlanDayClassification(index,false)));
     const payload = planPayload();
+    if(state.planDays.some(day=>!FitCorePlanCircuits.valid(day)))return toast('Revisa la estructura de los circuitos.',true);
     if(payload.days.some(d=>d.cardioBlocks.some(b=>!FitCorePlanCardio.valid(b))||(d.dayType==='REST'&&d.cardioBlocks.length)))return toast('Revisa los bloques de cardio y los días de descanso.',true);
     if(payload.days.some(d=>d.exercises.some(e=>(!FitCorePlanTargets.valid(e,exerciseDefaultUnit(e.exerciseVariantCode)==='SECONDS')||(e.countingMode==='PER_SIDE'&&!FitCorePlanTargets.supportsPerSide(state.variants.find(v=>v.code===e.exerciseVariantCode)))))))
         return toast('Revisa los objetivos de las series: los rangos y el RIR deben ser válidos.',true);
@@ -2057,7 +2050,7 @@ async function loadActivePlan(silent = false) {
                 name: day.name,
                 dayType: day.dayType,
                 dayTypeManual:day.dayTypeManual ?? true,
-                cardioBlocks:FitCorePlanCardio.copyBlocks(day.cardioBlocks),
+                cardioBlocks:FitCorePlanCardio.copyBlocks(day.cardioBlocks), circuits:FitCorePlanCircuits.copy(day.circuits),
 
                 exercises: [...(day.exercises || [])]
                     .sort(
@@ -2143,7 +2136,7 @@ async function calculatePlanMuscles(
         : [state.planDays[dayIndex]].filter(Boolean);
 
     const exercises = days.flatMap(day =>
-        (day.exercises || []).map(exercise => ({
+        FitCorePlanCircuits.effective(day).map(exercise => ({
             code: exercise.exerciseVariantCode,
             sets: Math.max(
                 0,
@@ -5812,7 +5805,7 @@ function bindEvents() {
             closePlanRowMenus();
             const index=Number(cardioRow.dataset.cardioIndex);
             const move=event.target.closest('[data-cardio-move]');
-            if(move){if(FitCorePlanCardio.moveSection(day,'cardio',index,Number(move.dataset.cardioMove)))renderPlanDays();}
+            if(move){if(FitCorePlanCardio.moveSection(day,'cardio',index,Number(move.dataset.cardioMove)))renderPlanDays();else if(day.circuits?.length)toast('No se puede dividir un circuito.',true);}
             else if(event.target.closest('[data-edit-plan-cardio]'))openPlanCardioDialog(dayIndex,index);
             else if(event.target.closest('[data-delete-plan-cardio]'))void removePlanCardio(day,index);
             return;
@@ -5858,7 +5851,7 @@ function bindEvents() {
             syncPlanEditor();
             const row = event.target.closest('.exercise-editor');
             const from = Number(row.dataset.exercise);
-            if(FitCorePlanCardio.moveSection(day,'exercise',from,Number(event.target.closest('[data-move]').dataset.move)))renderPlanDays();
+            if(FitCorePlanCardio.moveSection(day,'exercise',from,Number(event.target.closest('[data-move]').dataset.move)))renderPlanDays();else if(day.circuits?.length)toast('No se puede dividir un circuito. Desagrupa o modifica sus estaciones.',true);
         } else if (event.target.closest('[data-step-field]')) {
             const button = event.target.closest('[data-step-field]');
             const row = button.closest('.exercise-editor');
@@ -5984,6 +5977,7 @@ function bindEvents() {
     $('session-day').addEventListener('change',updateTrainingPreparation);
     updateTrainingPreparation();
     $('session-edit-auto').addEventListener('change',toggleSessionEditManualTypes);
+    bindPlanCircuits();
     bindSessionCardio();
     $('session-start').addEventListener('click',startSession); $('session-add-exercise').addEventListener('click',addSessionExercise); $('open-exercise-picker').addEventListener(
         'click',
@@ -6248,6 +6242,83 @@ async function init() {
     fillSelect($('catalog-equipment'),enums.equipment,'Todo'); fillSelect($('catalog-muscle'),enums.muscles,'Todos'); fillSelect($('session-exercise-equipment'),enums.equipment,'Todo el equipamiento'); fillSelect($('session-exercise-muscle'),enums.muscles,'Todos los músculos'); fillSelect($('goal-groups'),enums.muscles); bindEvents(); initializeMuscleFilter(); initializeEquipmentFilter(); setAuth(state.auth); addPlanDay(); renderSession(); await Promise.all([loadSvg(),healthCheck()]);
     navigate(location.hash.slice(1) && $(`view-${location.hash.slice(1)}`) ? location.hash.slice(1) : 'overview');
     if (state.auth) await bootstrapUserData();
+}
+
+/* Circuit planner: preserves the existing per-exercise editors. */
+let circuitDraft=null;
+function renderCircuitExerciseRows(day){
+    const rendered=new Set();
+    return day.exercises.map((exercise,index)=>{
+        const c=FitCorePlanCircuits.station(day,index);
+        if(!c)return exerciseEditor(exercise,index,index);
+        if(rendered.has(c))return '';
+        rendered.add(c);
+        const ci=day.circuits.indexOf(c),members=day.exercises.map((e,i)=>({e,i})).filter(({i})=>FitCorePlanCircuits.station(day,i)===c);
+        return '<section class="plan-circuit-group"><header class="plan-circuit-head"><div class="plan-circuit-mark" aria-hidden="true">↻</div><div class="plan-circuit-identity"><h4>'+escapeHtml(c.name)+'</h4><small>'+members.length+' estaciones · '+c.rounds+' rondas · '+members.length*c.rounds+' series</small></div><div class="plan-circuit-actions"><button type="button" class="button button-secondary" data-edit-circuit="'+ci+'">Configurar</button><button type="button" class="text-button" data-ungroup-circuit="'+ci+'">Desagrupar</button></div></header>'+
+            '<div class="plan-circuit-rest"><span>Entre estaciones <b>'+c.transitionRestSeconds+' s</b></span><span>Entre rondas <b>'+c.roundRestSeconds+' s</b></span><span>Descanso previsto <b>'+(FitCorePlanCircuits.rest(c)===0?'Sin pausa':FitCorePlanCardio.durationLabel(FitCorePlanCircuits.rest(c)))+'</b></span></div>'+
+            (c.instructions?'<p class="plan-circuit-note">'+escapeHtml(c.instructions)+'</p>':'')+
+            members.map(({e,i})=>exerciseEditor(e,i,i)).join('')+'</section>';
+    }).join('');
+}
+function readCircuitForm(){
+    return {name:$('circuit-name').value.trim(),firstExerciseOrder:Number($('circuit-first').value),lastExerciseOrder:Number($('circuit-last').value),
+        rounds:Number($('circuit-rounds').value),transitionRestSeconds:Number($('circuit-transition').value),
+        roundRestSeconds:Number($('circuit-rest').value),instructions:$('circuit-instructions').value.trim()||null};
+}
+function previewCircuit(){
+    if(!circuitDraft)return;
+    const c=readCircuitForm(),error=FitCorePlanCircuits.validate(circuitDraft.day,c,circuitDraft.index,false);
+    $('circuit-preview').textContent=error||((c.lastExerciseOrder-c.firstExerciseOrder+1)+' estaciones · '+((c.lastExerciseOrder-c.firstExerciseOrder+1)*c.rounds)+' series · '+(FitCorePlanCircuits.rest(c)===0?'sin pausa':FitCorePlanCardio.durationLabel(FitCorePlanCircuits.rest(c))+' de descanso previsto'));
+}
+function openCircuit(index=-1){
+    syncPlanEditor();
+    const day=state.planDays[state.selectedPlanDayIndex];
+    if(!day||day.dayType==='REST')return;
+    const steps=FitCorePlanCardio.ordered(day);
+    const existing=day.circuits?.[index];
+    const available=steps.map((s,i)=>({s,order:i+1})).filter(({s,order})=>s.kind==='exercise'&&!(day.circuits||[]).some((c,i)=>i!==index&&order>=c.firstExerciseOrder&&order<=c.lastExerciseOrder));
+    if(available.length<2)return toast('Añade al menos dos ejercicios consecutivos sin agrupar.',true);
+    circuitDraft={day,index};
+    for(const id of ['circuit-first','circuit-last']){
+        $(id).replaceChildren(...available.map(({s,order})=>new Option(order+'. '+variantName(s.value.exerciseVariantCode),order)));
+    }
+    const pair=available.find((x,i)=>available[i+1]?.order===x.order+1);
+    $('circuit-name').value=existing?.name||'Circuito '+((day.circuits||[]).length+1);
+    $('circuit-first').value=existing?.firstExerciseOrder??pair?.order??available[0].order;
+    $('circuit-last').value=existing?.lastExerciseOrder??(pair?pair.order+1:available[1].order);
+    $('circuit-rounds').value=existing?.rounds??2;
+    $('circuit-transition').value=existing?.transitionRestSeconds??30;
+    $('circuit-rest').value=existing?.roundRestSeconds??90;
+    $('circuit-instructions').value=existing?.instructions??'';
+    $('circuit-confirm').checked=false;
+    $('circuit-error').textContent='';
+    $('plan-circuit-title').textContent=existing?'Configurar circuito':'Añadir circuito';
+    previewCircuit();$('plan-circuit-dialog').showModal();
+}
+function bindPlanCircuits(){
+    const dialog=$('plan-circuit-dialog');
+    dialog.querySelectorAll('[data-close-circuit]').forEach(b=>b.addEventListener('click',()=>dialog.close()));
+    dialog.addEventListener('close',()=>{circuitDraft=null;});
+    $('plan-circuit-form').addEventListener('input',previewCircuit);
+    $('plan-circuit-form').addEventListener('submit',event=>{
+        event.preventDefault();
+        if(!circuitDraft||!state.planDays.includes(circuitDraft.day))return;
+        try{FitCorePlanCircuits.save(circuitDraft.day,readCircuitForm(),circuitDraft.index);dialog.close();renderPlanMode();toast('Circuito actualizado en el borrador.');}
+        catch(error){$('circuit-error').textContent=error.message;}
+    });
+    $('plan-days').addEventListener('click',async event=>{
+        const target=event.target.closest('[data-add-plan-circuit],[data-edit-circuit],[data-ungroup-circuit]');
+        if(!target)return;
+        event.stopImmediatePropagation();
+        if(target.hasAttribute('data-add-plan-circuit'))return openCircuit();
+        if(target.hasAttribute('data-edit-circuit'))return openCircuit(Number(target.dataset.editCircuit));
+        syncPlanEditor();
+        const day=state.planDays[state.selectedPlanDayIndex],index=Number(target.dataset.ungroupCircuit),c=day?.circuits?.[index];
+        if(!c)return;
+        if(!await confirmAction('Desagrupar circuito','Los ejercicios permanecerán en el día con una serie y sin descanso individual.'))return;
+        if(day.circuits[index]!==c)return;
+        day.circuits.splice(index,1);renderPlanMode();toast('Circuito desagrupado.');
+    },true);
 }
 
 init();
