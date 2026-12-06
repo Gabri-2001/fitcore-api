@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(45, version);
+        assertEquals(46, version);
     }
 
     @Autowired
@@ -277,6 +277,60 @@ class FlywayPostgresIntegrationTest {
         org.junit.jupiter.api.Assertions.assertNull(last.getActualDistanceMeters());
         org.junit.jupiter.api.Assertions.assertNull(last.getActualMovingSeconds());
         assertEquals(activitiesBefore,jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.endurance.service.EnduranceActivityService enduranceHistory;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void mergesCompletedSessionCardioAndManualActivitiesWithoutCopyingOrLeaking() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("History test","v46-history@test.invalid",25,null,null);
+        var other = new com.gabri.fitcoreapi.user.domain.User("Other history","v46-other@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        templateEntityManager.persist(other);
+        var date=java.time.LocalDate.of(2026,12,6);
+        var p=new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE,600,900,null);
+        var completed = new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        completed.setUser(user);
+        var result=completed.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,p,null));
+        result.recordResult(null,750,null,null,null,null,null);
+        completed.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(2,p,null)).skip();
+        completed.complete(java.time.Instant.now());
+        templateEntityManager.persist(completed);
+        var ongoing = new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        ongoing.setUser(user);
+        ongoing.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,p,null))
+                .recordResult(null,300,null,null,null,null,null);
+        templateEntityManager.persist(ongoing);
+        var manual=new com.gabri.fitcoreapi.endurance.dto.CreateEnduranceActivityRequest("RUN",
+                java.time.Instant.parse("2026-12-05T12:00:00Z"),1800,null,null,null,null,null,null,null,java.util.List.of());
+        enduranceHistory.createManual(user.getId(),manual);
+        enduranceHistory.createManual(other.getId(),manual);
+        templateEntityManager.flush();
+        var userId=user.getId();
+        int before=jdbcTemplate.queryForObject("select count(*) from endurance_activities",Integer.class);
+        templateEntityManager.clear();
+        var rows=enduranceHistory.history(userId);
+        assertEquals(2,rows.size());
+        var session=rows.stream().filter(a->a.source().equals("WORKOUT_SESSION")).findFirst().orElseThrow();
+        assertEquals(date,session.sessionDate());
+        assertEquals("STATIONARY_BIKE",session.modality());
+        assertEquals(750,session.elapsedSeconds());
+        org.junit.jupiter.api.Assertions.assertNull(session.startedAt());
+        org.junit.jupiter.api.Assertions.assertNull(session.distanceMeters());
+        org.junit.jupiter.api.Assertions.assertNull(session.averageSpeedKmh());
+        assertEquals(2,enduranceHistory.history(userId).size());
+        assertEquals(before,jdbcTemplate.queryForObject("select count(*) from endurance_activities",Integer.class));
+        assertEquals(1,enduranceHistory.list(userId).size());
+        org.junit.jupiter.api.Assertions.assertNull(enduranceHistory.list(userId).getFirst().getMovingSeconds());
     }
 
     @Test

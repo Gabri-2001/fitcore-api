@@ -4896,3 +4896,28 @@ body.resting .toast-region { bottom: 190px; }
  .session-cardio-card header{grid-template-columns:38px minmax(0,1fr);}.session-cardio-card header .status-pill{grid-column:2;justify-self:start;}
  .session-cardio-card .plan-cardio-icon{width:38px;height:38px;}
  .session-cardio-section{padding:10px;}}
+
+/* Unified endurance history and daily time trend. */
+.endurance-filter-bar{display:flex;align-items:end;gap:14px;flex-wrap:wrap;padding:16px;margin-bottom:16px;}
+.endurance-filter-bar label{flex:1;min-width:150px;max-width:320px;}
+.endurance-summary-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px;}
+.endurance-summary-grid .metric{min-width:0;}
+.endurance-summary-grid .metric strong{overflow-wrap:anywhere;}
+.endurance-trend-panel{padding:18px 22px;margin-bottom:18px;}
+#endurance-trend{display:grid;gap:8px;}
+.endurance-trend-row{display:grid;grid-template-columns:95px minmax(0,1fr) minmax(72px,auto);align-items:center;gap:10px;font-size:12px;}
+.endurance-trend-track{height:10px;background:#e8f0ea;border-radius:20px;overflow:hidden;}
+.endurance-trend-track i{height:100%;display:block;background:var(--green-2);border-radius:20px;}
+.endurance-trend-row strong{text-align:right;font-size:12px;}
+#endurance-list{display:grid;gap:12px;}
+.endurance-history-card{border:1px solid #d5e7db;border-radius:14px;padding:14px;background:#fbfdfb;min-width:0;}
+.endurance-history-card header{display:flex;justify-content:space-between;align-items:start;gap:10px;margin-bottom:12px;}
+.endurance-history-card h4{font-size:15px;margin:0 0 3px;color:var(--green);}
+.endurance-history-card small{font-size:11px;color:var(--muted);}
+.endurance-origin{font-size:11px;font-weight:700;color:var(--green-2);background:#e5f1e7;border-radius:10px;padding:5px 8px;white-space:nowrap;}
+.endurance-history-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(110px,100%),1fr));gap:10px;margin-bottom:9px;}
+.endurance-history-metrics span{display:grid;gap:4px;}
+.endurance-history-metrics strong{font-size:13px;overflow-wrap:anywhere;}
+.endurance-history-note{font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;}
+@media(max-width:850px){.endurance-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:460px){.endurance-trend-panel{padding:14px;}.endurance-trend-row{grid-template-columns:75px minmax(0,1fr) auto;gap:6px;}.endurance-filter-bar label{max-width:none;}}

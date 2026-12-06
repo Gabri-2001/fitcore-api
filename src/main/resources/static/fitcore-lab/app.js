@@ -204,6 +204,7 @@ function setAuth(auth) {
 }
 
 function resetUserData() {
+    enduranceLoadId++;enduranceHistory=[];renderEnduranceHistory();$('endurance-refresh').disabled=false;
     state.activePlan = null; state.planDays = []; state.selectedPlanDayIndex = 0; state.currentSession = null; state.sessionExercises = []; state.sessionSets.clear(); state.sessionCardio=[]; state.sessionCardioReady=false;
     renderPlanMode(); renderSession();
 }
@@ -5387,45 +5388,75 @@ function formatEndurancePace(secondsPerKm) {
     const n = Math.round(Number(secondsPerKm));
     return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')} min/km`;
 }
+let enduranceHistory=[],enduranceLoadId=0,enduranceSaving=false;
+function renderEnduranceHistory(){
+    const model=FitCoreEnduranceHistory;
+    const values=model.filter(enduranceHistory,$('endurance-filter-type').value,$('endurance-filter-days').value);
+    const summary=model.summary(values);
+    $('endurance-count').textContent=summary.count;
+    $('endurance-total-time').textContent=model.durationLabel(summary.elapsedSeconds);
+    $('endurance-total-distance').textContent=summary.distanceCount?formatNumber(summary.distanceMeters/1000)+' km':'—';
+    $('endurance-distance-coverage').textContent=summary.distanceCount+' de '+summary.count+' con distancia';
+    $('endurance-session-count').textContent=summary.sessionCount;
+    const trend=model.daily(values);
+    $('endurance-trend').innerHTML=trend.length?trend.map(day=>'<div class="endurance-trend-row"><span>'+escapeHtml(day.date.split('-').reverse().join('/'))+'</span><div class="endurance-trend-track"><i style="width:'+Math.max(1,day.elapsedSeconds/Math.max(...trend.map(d=>d.elapsedSeconds))*100)+'%"></i></div><strong>'+escapeHtml(model.durationLabel(day.elapsedSeconds))+'</strong></div>').join(''):'<p class="empty-state">No hay actividades en este periodo.</p>';
+    $('endurance-list').innerHTML=values.length?values.map(a=>{
+        const title=FitCorePlanCardio.MODALITIES[a.modality]||model.TYPES[a.activityType]||a.activityType;
+        const date=a.startedAt?new Date(a.startedAt).toLocaleString('es-ES'):model.date(a).split('-').reverse().join('/')+' · hora sin registrar';
+        const origin=a.source==='WORKOUT_SESSION'?'Entrenamiento':a.source==='MANUAL'?'Manual':a.source;
+        const metric=(label,value)=>'<span><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(value)+'</strong></span>';
+        return '<article class="endurance-history-card"><header><div><h4>'+escapeHtml(title)+'</h4><small>'+escapeHtml(date)+'</small></div><span class="endurance-origin">'+escapeHtml(origin)+'</span></header>'+
+            '<div class="endurance-history-metrics">'+metric('Duración total',model.durationLabel(a.elapsedSeconds))+
+            metric('Distancia',a.distanceMeters==null?'Sin registrar':formatNumber(a.distanceMeters/1000)+' km')+
+            metric('En movimiento',a.movingSeconds==null?'Sin registrar':model.durationLabel(a.movingSeconds))+
+            metric('Ritmo',formatEndurancePace(a.averagePaceSecondsPerKm))+
+            metric('Velocidad',a.averageSpeedKmh==null?'—':formatNumber(a.averageSpeedKmh)+' km/h')+
+            metric('Pulsaciones',a.averageHeartRate==null?'—':a.averageHeartRate+' ppm')+'</div>'+
+            (a.metricTimeBasis?'<small>Métricas calculadas sobre '+(a.metricTimeBasis==='MOVING'?'tiempo en movimiento':'tiempo total')+'.</small>':'')+
+            (a.notes?'<p class="endurance-history-note">'+escapeHtml(a.notes)+'</p>':'')+'</article>';
+    }).join(''):'<p class="empty-state">No hay actividades registradas para estos filtros.</p>';
+}
 async function loadEnduranceActivities() {
     if (!state.auth) return;
+    const id=++enduranceLoadId,userId=state.auth.userId;
+    $('endurance-refresh').disabled=true;
     try {
-        const values=await api(`/api/users/${state.auth.userId}/endurance-activities`);
-        const list=$('endurance-list');
-        if(!values?.length){list.innerHTML='<p>Aún no hay actividades registradas.</p>';return;}
-        list.innerHTML=values.map(a=>`<article class='card' style='padding:14px;margin:10px 0'>
-            <strong>${escapeHtml(friendly(a.activityType))}</strong>
-            <small>${new Date(a.startedAt).toLocaleString('es-ES')}</small>
-            <p>${formatNumber(Number(a.distanceMeters)/1000)} km · ${formatDuration(a.movingSeconds)} ·
-            ${formatEndurancePace(a.averagePaceSecondsPerKm)} · ${formatNumber(a.averageSpeedKmh||0)} km/h</p>
-            <small>${a.averageHeartRate ? a.averageHeartRate+' ppm · ' : ''}
-            ${a.source==='MANUAL'?'Introducción manual':escapeHtml(a.source)}</small>
-        </article>`).join('');
-    } catch(error){$('endurance-list').textContent=error.message;}
+        const values=await api(`/api/users/${userId}/endurance-activities/history`);
+        if(id!==enduranceLoadId||state.auth?.userId!==userId)return;
+        enduranceHistory=values;
+        renderEnduranceHistory();
+    } catch(error){
+        if(id!==enduranceLoadId||state.auth?.userId!==userId)return;
+        enduranceHistory=[];renderEnduranceHistory();$('endurance-list').textContent=error.message;
+    }finally{if(id===enduranceLoadId)$('endurance-refresh').disabled=false;}
 }
 async function saveEnduranceActivity(event) {
     event.preventDefault();
-    if(!requireAuth())return;
+    if(!requireAuth()||enduranceSaving)return;
     const numeric=id=>$(id).value.trim()===''?null:Number($(id).value);
-    const moving=Math.round((numeric('endurance-moving')||0)*60);
-    const elapsed=Math.round((numeric('endurance-elapsed')??(moving/60))*60);
-    const distance=Math.round((numeric('endurance-km')||0)*100000)/100;
-    if(moving<1||elapsed<moving||distance<0)return toast('Revisa distancia y tiempos.',true);
+    const optionalMinutes=n=>n==null?null:Math.round(n*60);
+    const moving=optionalMinutes(numeric('endurance-moving'));
+    const elapsed=optionalMinutes(numeric('endurance-elapsed'));
+    const km=numeric('endurance-km'),distance=km==null?null:Math.round(km*100000)/100;
+    if(!Number.isInteger(elapsed)||elapsed<1||(moving!=null&&(!Number.isInteger(moving)||moving<1||moving>elapsed))||
+       (distance!=null&&(!Number.isFinite(distance)||distance<0||distance>9999999999.99)))return toast('Revisa distancia y tiempos.',true);
+    const date=new Date($('endurance-start').value);
+    if(!Number.isFinite(date.getTime()))return toast('Introduce una fecha y hora válidas.',true);
     const payload={
-        activityType:$('endurance-type').value,
-        startedAt:new Date($('endurance-start').value).toISOString(),
+        activityType:$('endurance-type').value,startedAt:date.toISOString(),
         movingSeconds:moving,elapsedSeconds:elapsed,distanceMeters:distance,
-        averageHeartRate:numeric('endurance-hr'),
-        elevationGainMeters:numeric('endurance-elevation'),
-        averageCadence:numeric('endurance-cadence'),
-        notes:$('endurance-notes').value.trim()||null,
-        laps:[]
+        averageHeartRate:numeric('endurance-hr'),elevationGainMeters:numeric('endurance-elevation'),
+        averageCadence:numeric('endurance-cadence'),notes:$('endurance-notes').value.trim()||null,laps:[]
     };
+    const submit=$('endurance-form').querySelector('[type=submit]');
+    enduranceSaving=true;submit.disabled=true;
     try {
         await api(`/api/users/${state.auth.userId}/endurance-activities`,{method:'POST',body:JSON.stringify(payload)});
+        for(const id of ['endurance-moving','endurance-elapsed','endurance-km','endurance-hr','endurance-elevation','endurance-cadence','endurance-notes'])$(id).value='';
         toast('Actividad registrada.');
         await loadEnduranceActivities();
     }catch(error){toast(error.message,true);}
+    finally{enduranceSaving=false;submit.disabled=false;}
 }
 async function bootstrapUserData() {
     await Promise.allSettled([searchCatalog(), loadOverview(), restoreSession(), loadRecommendations(), loadProgressHistory()]);
@@ -6162,6 +6193,7 @@ function bindEvents() {
     $('rest-finished-close').addEventListener('click',()=>{ $('rest-finished-dialog').close(); stopRestTimer(); });
     $('endurance-form').addEventListener('submit',saveEnduranceActivity);
     $('endurance-refresh').addEventListener('click',loadEnduranceActivities);
+    ['endurance-filter-type','endurance-filter-days'].forEach(id=>$(id).addEventListener('change',renderEnduranceHistory));
     $('exercise-progress-family').addEventListener('change',()=>{
         refreshExerciseProgressVariants();void loadExerciseProgress();
     });

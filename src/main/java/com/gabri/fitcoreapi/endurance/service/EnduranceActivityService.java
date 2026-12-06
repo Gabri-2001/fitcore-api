@@ -17,13 +17,16 @@ import java.util.List;
 public class EnduranceActivityService {
     private final EnduranceActivityRepository activities;
     private final UserRepository users;
-    public EnduranceActivityService(EnduranceActivityRepository activities,UserRepository users) {
-        this.activities=activities;this.users=users;
+    private final com.gabri.fitcoreapi.endurance.repository.SessionCardioHistoryRepository sessionCardio;
+    public EnduranceActivityService(EnduranceActivityRepository activities,UserRepository users,
+            com.gabri.fitcoreapi.endurance.repository.SessionCardioHistoryRepository sessionCardio) {
+        this.activities=activities;this.users=users;this.sessionCardio=sessionCardio;
     }
     public EnduranceActivity createManual(Long userId,CreateEnduranceActivityRequest request) {
         var user=users.findById(userId)
             .orElseThrow(()->new ResourceNotFoundException("User not found"));
-        if(request.elapsedSeconds()<request.movingSeconds())
+        if(request.elapsedSeconds()==null || request.elapsedSeconds()<1 || (request.movingSeconds()!=null &&
+                (request.movingSeconds()<1 || request.elapsedSeconds()<request.movingSeconds())))
             throw new BusinessRuleException("Elapsed time cannot be shorter than moving time");
         var activity=new EnduranceActivity(user,request.activityType(),request.startedAt(),
             request.elapsedSeconds(),request.movingSeconds(),request.distanceMeters(),
@@ -42,6 +45,18 @@ public class EnduranceActivityService {
     public List<EnduranceActivity> list(Long userId) {
         if(!users.existsById(userId))throw new ResourceNotFoundException("User not found");
         return activities.findByUserIdOrderByStartedAtDesc(userId);
+    }
+    @Transactional(readOnly=true)
+    public List<com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry> history(Long userId) {
+        var result=new java.util.ArrayList<com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry>();
+        list(userId).stream().map(com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry::fromManual).forEach(result::add);
+        sessionCardio.findCompleted(userId,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionStatus.COMPLETED,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCardioBlock.Status.COMPLETED)
+                .stream().map(com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry::fromSession).forEach(result::add);
+        result.sort(java.util.Comparator.comparing(com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry::sortDate)
+                .reversed().thenComparing(com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry::key));
+        return List.copyOf(result);
     }
     @Transactional(readOnly=true)
     public EnduranceActivity find(Long userId,Long id) {

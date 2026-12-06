@@ -24,6 +24,10 @@ public class EnduranceActivityController {
     public List<EnduranceActivityResponse> list(@PathVariable Long userId) {
         return service.list(userId).stream().map(EnduranceActivityResponse::from).toList();
     }
+    @GetMapping("/history")
+    public List<com.gabri.fitcoreapi.endurance.dto.EnduranceHistoryEntry> history(@PathVariable Long userId) {
+        return service.history(userId);
+    }
     @GetMapping("/{id}")
     public EnduranceActivityResponse get(@PathVariable Long userId,@PathVariable Long id) {
         return EnduranceActivityResponse.from(service.find(userId,id));

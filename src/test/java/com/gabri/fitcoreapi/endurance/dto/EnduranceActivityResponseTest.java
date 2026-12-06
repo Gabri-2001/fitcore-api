@@ -18,4 +18,19 @@ class EnduranceActivityResponseTest {
     assertEquals(1,dto.laps().size());
     assertEquals(1980,dto.elapsedSeconds());
  }
+
+ @Test void preservesUnknownDistanceAndMovingTime() {
+    var activity=new EnduranceActivity(null,"WALK",Instant.EPOCH,900,null,null,null,null,null,null,null);
+    var dto=EnduranceActivityResponse.from(activity);
+    assertNull(dto.distanceMeters());assertNull(dto.movingSeconds());assertNull(dto.averageSpeedKmh());
+    assertNull(dto.averagePaceSecondsPerKm());assertNull(dto.metricTimeBasis());
+ }
+ @Test void computesElapsedMetricsOnlyWhenDistanceIsKnown() {
+    var metrics=EnduranceMetrics.from(new BigDecimal("4200"),750,null);
+    assertEquals(new BigDecimal("20.16"),metrics.speedKmh());
+    assertEquals(new BigDecimal("179"),metrics.paceSecondsPerKm());
+    assertEquals("ELAPSED",metrics.timeBasis());
+    var zero=EnduranceMetrics.from(BigDecimal.ZERO,60,null);
+    assertEquals(new BigDecimal("0.00"),zero.speedKmh());assertNull(zero.paceSecondsPerKm());
+ }
 }

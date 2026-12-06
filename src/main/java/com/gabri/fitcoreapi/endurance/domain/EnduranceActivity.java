@@ -17,8 +17,8 @@ public class EnduranceActivity extends BaseEntity {
     @Column(name="external_activity_id",length=180) private String externalActivityId;
     @Column(name="started_at",nullable=false) private Instant startedAt;
     @Column(name="elapsed_seconds",nullable=false) private int elapsedSeconds;
-    @Column(name="moving_seconds",nullable=false) private int movingSeconds;
-    @Column(name="distance_meters",nullable=false,precision=12,scale=2) private BigDecimal distanceMeters;
+    @Column(name="moving_seconds") private Integer movingSeconds;
+    @Column(name="distance_meters",precision=12,scale=2) private BigDecimal distanceMeters;
     @Column(name="elevation_gain_meters",precision=10,scale=2) private BigDecimal elevationGainMeters;
     @Column(name="average_heart_rate") private Integer averageHeartRate;
     @Column(name="average_cadence") private Integer averageCadence;
@@ -28,7 +28,7 @@ public class EnduranceActivity extends BaseEntity {
     @OrderBy("lapNumber ASC") private List<EnduranceLap> laps=new ArrayList<>();
     protected EnduranceActivity(){}
     public EnduranceActivity(User user,String activityType,Instant startedAt,int elapsedSeconds,
-            int movingSeconds,BigDecimal distanceMeters,BigDecimal elevationGainMeters,
+            Integer movingSeconds,BigDecimal distanceMeters,BigDecimal elevationGainMeters,
             Integer averageHeartRate,Integer averageCadence,Integer averagePowerWatts,String notes) {
         this.user=user;this.activityType=activityType;this.startedAt=startedAt;
         this.elapsedSeconds=elapsedSeconds;this.movingSeconds=movingSeconds;
@@ -42,7 +42,7 @@ public class EnduranceActivity extends BaseEntity {
     public String getExternalActivityId(){return externalActivityId;}
     public Instant getStartedAt(){return startedAt;}
     public int getElapsedSeconds(){return elapsedSeconds;}
-    public int getMovingSeconds(){return movingSeconds;}
+    public Integer getMovingSeconds(){return movingSeconds;}
     public BigDecimal getDistanceMeters(){return distanceMeters;}
     public BigDecimal getElevationGainMeters(){return elevationGainMeters;}
     public Integer getAverageHeartRate(){return averageHeartRate;}
