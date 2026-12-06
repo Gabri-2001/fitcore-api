@@ -529,6 +529,63 @@ class FlywayPostgresIntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void auditsEveryBeginnerTemplateCatalogReferenceAgainstMigratedDatabase() throws Exception {
+        var resource = new org.springframework.core.io.ClassPathResource("fitcore/beginner-template-catalog-audit.psv");
+        var lines = new java.io.BufferedReader(new java.io.InputStreamReader(
+                resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+        java.util.List<String> records;
+        try (lines) { records = lines.lines().skip(1).toList(); }
+        var codes = new java.util.HashSet<String>();
+        var primaryCounts = new java.util.EnumMap<com.gabri.fitcoreapi.workout.domain.WorkoutDayType,Long>(
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.class);
+        var errors = new java.util.ArrayList<String>();
+        var slots = new java.util.HashMap<String,java.util.List<Integer>>();
+        for (String line : records) {
+            var row = line.split("\\|", -1);
+            var type = com.gabri.fitcoreapi.workout.domain.WorkoutDayType.valueOf(row[0]);
+            int step = Integer.parseInt(row[1]), option = Integer.parseInt(row[2]);
+            codes.add(row[3]);
+            slots.computeIfAbsent(row[0]+":"+step, ignored -> new java.util.ArrayList<>()).add(option);
+            if(option==1) primaryCounts.merge(type,1L,Long::sum);
+            var variant = variantRepository.findByCodeAndActiveTrue(row[3]).orElse(null);
+            if(variant==null){errors.add(line+": missing or inactive variant");continue;}
+            if(!variant.getExercise().isActive())errors.add(line+": inactive exercise");
+            if(variant.isRequiresCaution())errors.add(line+": requires caution");
+            if(!row[4].equals(variant.getExercise().getDefaultUnit()))errors.add(line+": unit mismatch");
+            if(row[5].equals("PER_SIDE") && !java.util.Set.of("UNILATERAL","ALTERNATING","ISO_LATERAL")
+                    .contains(variant.getLaterality().name())) errors.add(line+": incompatible laterality");
+            if(type.name().equals("MOBILITY") !=
+                    (variant.getExercise().getExerciseCategory()==com.gabri.fitcoreapi.exercise.domain.ExerciseCategory.MOBILITY))
+                errors.add(line+": mobility category mismatch");
+        }
+        for(var entry:slots.entrySet()){
+            var orders=entry.getValue().stream().sorted().toList();
+            if(!orders.equals(java.util.stream.IntStream.rangeClosed(1,orders.size()).boxed().toList()))
+                errors.add(entry.getKey()+": noncontiguous option order");
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(errors.isEmpty(),String.join("\n",errors));
+        assertEquals(40,codes.size());
+        assertEquals(74,records.size());
+        assertEquals(50,slots.size());
+        var expected=java.util.Map.ofEntries(
+                java.util.Map.entry("PUSH",5L),java.util.Map.entry("PULL",4L),java.util.Map.entry("LEGS",5L),
+                java.util.Map.entry("UPPER",6L),java.util.Map.entry("LOWER",5L),java.util.Map.entry("FULL_BODY",6L),
+                java.util.Map.entry("ARMS",4L),java.util.Map.entry("CORE",4L),java.util.Map.entry("CONDITIONING",4L),
+                java.util.Map.entry("MOBILITY",4L),java.util.Map.entry("MIXED",3L),
+                java.util.Map.entry("REST",0L),java.util.Map.entry("CARDIO",0L));
+        assertEquals(expected.size(),com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values().length);
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values())
+            assertEquals(expected.get(type.name()),primaryCounts.getOrDefault(type,0L),type.name());
+        assertEquals("WALL",variantRepository.findByCodeAndActiveTrue("ankleDorsiflexionMobilityBodyweightWall")
+                .orElseThrow().getRequiredFacility().name());
+        org.junit.jupiter.api.Assertions.assertTrue(variantRepository.findByCodeAndActiveTrue("romanianDeadliftDumbbellStanding")
+                .orElseThrow().isRequiresCaution());
+        assertEquals("WALL",variantRepository.findByCodeAndActiveTrue("wallSlideBodyweight")
+                .orElseThrow().getRequiredFacility().name());
+    }
+
+    @Test
     void seedsFourBasicMobilityVariantsWithoutInventingStrengthActivation() {
         assertEquals(4, jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
