@@ -40,7 +40,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(52, version);
+        assertEquals(53, version);
     }
 
     @Autowired
@@ -1890,5 +1890,87 @@ class FlywayPostgresIntegrationTest {
               AND is_default = true
             """, String.class);
         assertEquals("hipAdductionMachineSeated", originalDefault);
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.repository.WorkoutWeekTemplateRepository weekTemplateRepository;
+
+    private com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate weeklyFixture(String code, int version, int dailyVersion) {
+        var active = templateRepository.findByCodeAndVersion("fitcore-beginner-full-body", dailyVersion).orElseThrow();
+        var rest = templateRepository.findByCodeAndVersion("fitcore-beginner-rest", dailyVersion).orElseThrow();
+        var days = new java.util.ArrayList<com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.DaySelection>();
+        for (int i=1; i<=7; i++) days.add(new com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.DaySelection(
+                i, i==1 || i==4 ? active : rest, null));
+        return new com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate(code, version, "Test week", null,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                java.util.Set.of(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.ProgramGoal.GENERAL_STRENGTH,
+                        com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplate.ProgramGoal.GENERAL_FITNESS),
+                "Test", "integration test", null, days);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsWeeklyVersionsWithExactDailyReferencesAndNoPlanWrites() {
+        int plansBefore = jdbcTemplate.queryForObject("select count(*) from workout_plans", Integer.class);
+        int dailyBefore = jdbcTemplate.queryForObject("select count(*) from workout_day_templates", Integer.class);
+        var v1 = weekTemplateRepository.saveAndFlush(weeklyFixture("test-week-v53", 1, 1));
+        var v2 = weekTemplateRepository.saveAndFlush(weeklyFixture("test-week-v53", 2, 2));
+        jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");
+        templateEntityManager.clear();
+        var first = weekTemplateRepository.findByCodeAndVersion("test-week-v53", 1).orElseThrow();
+        var second = weekTemplateRepository.findByCodeAndVersion("test-week-v53", 2).orElseThrow();
+        assertEquals(7, first.getDays().size());
+        assertEquals(java.util.List.of(1,2,3,4,5,6,7), first.getDays().stream().map(
+                com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplateDay::getDayIndex).toList());
+        assertEquals(2, first.getActiveDayCount());
+        assertEquals(2, first.getGoals().size());
+        assertEquals(1, first.getDays().getFirst().getDayTemplate().getVersion());
+        assertEquals(2, second.getDays().getFirst().getDayTemplate().getVersion());
+        assertEquals(first.getDays().getFirst().getDayTemplate().getId(), first.getDays().get(3).getDayTemplate().getId());
+        assertEquals(5, first.getDays().stream().filter(com.gabri.fitcoreapi.workout.domain.WorkoutWeekTemplateDay::isRest).count());
+        assertEquals(12L, second.getDays().getFirst().getDayTemplate().getPlannedPrimarySets());
+        assertEquals(7, jdbcTemplate.queryForObject("select count(*) from workout_week_template_days where week_template_id=?", Integer.class, v1.getId()));
+        assertEquals(7, jdbcTemplate.queryForObject("select count(*) from workout_week_template_days where week_template_id=?", Integer.class, v2.getId()));
+        assertEquals(plansBefore, jdbcTemplate.queryForObject("select count(*) from workout_plans", Integer.class));
+        assertEquals(dailyBefore, jdbcTemplate.queryForObject("select count(*) from workout_day_templates", Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void databaseRejectsIncompleteWeekAtDeferredConstraintCheck() {
+        jdbcTemplate.update("""
+            INSERT INTO workout_week_templates(code,template_version,name,experience_level,eligibility_rationale,
+            source_reference,review_status,publication_status,created_at,updated_at)
+            VALUES ('incomplete-week-v53',1,'Incomplete','BEGINNER','test','test','UNDER_REVIEW','INTERNAL',now(),now())
+            """);
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE"));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void databaseRejectsRestOnlyWeek() {
+        var week = weekTemplateRepository.saveAndFlush(weeklyFixture("rest-only-v53",1,2));
+        Long rest = templateRepository.findByCodeAndVersion("fitcore-beginner-rest",2).orElseThrow().getId();
+        jdbcTemplate.update("update workout_week_template_days set day_template_id=? where week_template_id=?",rest,week.getId());
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE"));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void databaseRejectsDuplicateWeekPosition() {
+        var week = weekTemplateRepository.saveAndFlush(weeklyFixture("duplicate-slot-v53",1,2));
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbcTemplate.update("update workout_week_template_days set day_index=1 where week_template_id=? and day_index=2",week.getId()));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void databaseProtectsReferencedDailyVersion() {
+        weekTemplateRepository.saveAndFlush(weeklyFixture("daily-fk-v53",1,1));
+        Long rest = templateRepository.findByCodeAndVersion("fitcore-beginner-rest",1).orElseThrow().getId();
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbcTemplate.update("delete from workout_day_templates where id=?",rest));
     }
 }
