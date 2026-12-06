@@ -2159,6 +2159,11 @@ async function calculatePlanMuscles(
         exercise.code && exercise.sets > 0
     );
 
+    return calculateExerciseMuscles(exercises);
+}
+
+// Shared read-only anatomical summary for saved days and template previews.
+async function calculateExerciseMuscles(exercises) {
     const responses = await Promise.all(
         exercises.map(exercise =>
             getPlanVariantActivations(exercise.code)
@@ -5781,7 +5786,7 @@ function bindEvents() {
             return;
         }
         if (event.target.closest('#add-day')) {
-            openPlanNewDayDialog();
+            openTemplateSelector();
         }
     });
     document.addEventListener('pointerdown',event=>{
@@ -5811,7 +5816,7 @@ function bindEvents() {
 
 
         if (event.target.closest('[data-empty-add-day]')) {
-            return openPlanNewDayDialog();
+            return openTemplateSelector();
         }
         const card = event.target.closest('.plan-day-editor');
         if (!card) return;
@@ -6003,6 +6008,7 @@ function bindEvents() {
     bindPlanCircuits();
     bindSessionCardio();
     bindSessionCircuits();
+    bindTemplateSelector();
     $('session-start').addEventListener('click',startSession); $('session-add-exercise').addEventListener('click',addSessionExercise); $('open-exercise-picker').addEventListener(
         'click',
         () => openExercisePicker('session')

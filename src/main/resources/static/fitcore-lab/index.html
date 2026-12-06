@@ -1326,6 +1326,18 @@
 <div id="session-circuit-fields" class="session-circuit-fields"></div>
 <div class="dialog-actions"><p id="session-circuit-error" role="alert"></p><button type="button" class="button button-secondary" data-close-session-circuit>Cancelar</button><button type="submit" class="button button-primary">Guardar resultado</button></div></form></dialog>
 <script src="./session-circuits.js" defer></script>
+<dialog id="template-selector-dialog" class="compact-dialog template-selector-dialog" aria-labelledby="template-selector-title">
+    <div class="dialog-heading compact template-selector-heading">
+        <div><p class="eyebrow">FITCORE · PLANIFICACIÓN</p><h2 id="template-selector-title">Añadir día</h2><p id="template-selector-subtitle">Elige cómo preparar tu sesión.</p></div>
+        <button type="button" class="icon-button" data-template-close aria-label="Cerrar">×</button>
+    </div>
+    <div id="template-selector-content" class="template-selector-content"></div>
+    <div class="dialog-actions template-selector-footer">
+        <button type="button" class="button button-secondary" data-template-close>Cerrar</button>
+        <button type="button" id="template-selector-back" class="button button-secondary" hidden>Volver</button>
+    </div>
+</dialog>
+<script src="./template-selector.js" defer></script>
 <script src="./app.js" defer></script>
 
 
