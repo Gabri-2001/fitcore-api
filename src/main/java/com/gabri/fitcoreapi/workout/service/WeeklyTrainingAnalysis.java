@@ -16,7 +16,7 @@ import java.util.*;
  */
 public final class WeeklyTrainingAnalysis {
     private WeeklyTrainingAnalysis() {}
-    public static final String POLICY_VERSION = "weekly-dose-v1";
+    public static final String POLICY_VERSION = "weekly-dose-v2";
     public static final double SECONDARY_WEIGHT = 0.5;
 
     public record Activation(String muscleCode, MuscleGroup group, MuscleRole role,
@@ -27,6 +27,16 @@ public final class WeeklyTrainingAnalysis {
             Objects.requireNonNull(role);
         }
         boolean usable() { return active && !visualOnly; }
+        // V13 marks these regions visual-only, but the catalogue explicitly assigns
+        // exercise roles to them. Use only as group evidence, never individual muscles.
+        boolean groupOnly() {
+            return active && visualOnly && switch(group) {
+                case CHEST -> Set.of("PECTORAL_UPPER","PECTORAL_MIDDLE","PECTORAL_LOWER").contains(muscleCode);
+                case HAMSTRINGS -> muscleCode.equals("HAMSTRINGS_REGION");
+                default -> false;
+            };
+        }
+        boolean usableForGroup() { return usable() || groupOnly(); }
         boolean uncertain() { return evidence != EvidenceLevel.HIGH && evidence != EvidenceLevel.MEDIUM; }
     }
 
@@ -97,14 +107,14 @@ public final class WeeklyTrainingAnalysis {
                            double estimatedWeightedSets) {}
     public record CardioBreakdown(CardioPrescription.Modality modality, CardioPrescription.Phase phase,
                                  CardioPrescription.Intensity intensity, Range durationSeconds) {}
-    public enum MappingIssueCode { NO_USABLE_ACTIVATION, NO_PRIMARY_OR_SECONDARY, UNCERTAIN_EVIDENCE, UNKNOWN_MAPPING_VERSION }
+    public enum MappingIssueCode { NO_USABLE_ACTIVATION, NO_PRIMARY_OR_SECONDARY, GROUP_ONLY_REGION, UNCERTAIN_EVIDENCE, UNKNOWN_MAPPING_VERSION }
     public record MappingIssue(int dayIndex, int stepOrder, String variantCode, MappingIssueCode code) {}
 
     /** Four disjoint exercise-set buckets. Isometric sets are a subset, never an additional bucket. */
     public record Summary(long conventionalResistanceSets, long circuitStationSets, long mobilitySets, long otherExerciseSets,
             long totalExerciseSets, long isometricSets, Range exerciseRepetitions, Range timedExerciseSeconds,
             Range cardioSeconds, List<CardioBreakdown> cardioBreakdown, List<Exposure> muscles, List<Exposure> muscleGroups,
-            boolean selectionComplete, boolean noDetectedMissingMuscleMappings, List<MappingIssue> mappingIssues,
+            boolean selectionComplete, boolean noDetectedMissingMuscleMappings, boolean noDetectedMissingGroupMappings, List<MappingIssue> mappingIssues,
             List<Integer> mappingVersions) {}
     public record DayResult(int dayIndex, WorkoutDayType dayType, boolean included, Summary summary) {}
     public record Report(String policyVersion, double secondaryWeight, int scheduledActiveDays, int includedActiveDays,
@@ -164,7 +174,8 @@ public final class WeeklyTrainingAnalysis {
                 // Muscle dose concerns resistance/core work, including resistance circuit stations.
                 // Mobility, sport-specific and cardio activity are not treated as hypertrophy sets.
                 if(!e.resistance()) continue;
-                var usable=e.activations().stream().filter(Activation::usable).toList();
+                var usable=e.activations().stream().filter(Activation::usableForGroup).toList();
+                if(usable.stream().anyMatch(Activation::groupOnly)) issue(issues,day,e,MappingIssueCode.GROUP_ONLY_REGION);
                 if(usable.isEmpty()) issue(issues,day,e,MappingIssueCode.NO_USABLE_ACTIVATION);
                 else if(usable.stream().noneMatch(a->a.role()!=MuscleRole.STABILIZER))
                     issue(issues,day,e,MappingIssueCode.NO_PRIMARY_OR_SECONDARY);
@@ -177,7 +188,7 @@ public final class WeeklyTrainingAnalysis {
                 var occurrenceMuscles=new TreeMap<String,MuscleRole>();
                 var occurrenceGroups=new TreeMap<String,MuscleRole>();
                 for(var a:usable) {
-                    occurrenceMuscles.merge(a.muscleCode(),a.role(),WeeklyTrainingAnalysis::stronger);
+                    if(a.usable()) occurrenceMuscles.merge(a.muscleCode(),a.role(),WeeklyTrainingAnalysis::stronger);
                     occurrenceGroups.merge(a.group().name(),a.role(),WeeklyTrainingAnalysis::stronger);
                 }
                 addExposure(muscles,occurrenceMuscles,sets);
@@ -189,11 +200,12 @@ public final class WeeklyTrainingAnalysis {
                 byCardio.put(key,byCardio.getOrDefault(key,ZERO).plus(c.minSeconds(),c.maxSeconds()));
             }
         }
-        boolean mappingsPresent=selectionComplete&&issues.stream().noneMatch(i->
+        boolean groupMappingsPresent=selectionComplete&&issues.stream().noneMatch(i->
                 i.code()==MappingIssueCode.NO_USABLE_ACTIVATION||i.code()==MappingIssueCode.NO_PRIMARY_OR_SECONDARY);
+        boolean muscleMappingsPresent=groupMappingsPresent&&issues.stream().noneMatch(i->i.code()==MappingIssueCode.GROUP_ONLY_REGION);
         return new Summary(resistance,circuit,mobility,other,total,isometric,reps,timed,cardio,
                 byCardio.entrySet().stream().map(x->new CardioBreakdown(x.getKey().modality(),x.getKey().phase(),x.getKey().intensity(),x.getValue())).toList(),
-                exposures(muscles),exposures(groups),selectionComplete,mappingsPresent,List.copyOf(issues),List.copyOf(versions));
+                exposures(muscles),exposures(groups),selectionComplete,muscleMappingsPresent,groupMappingsPresent,List.copyOf(issues),List.copyOf(versions));
     }
     private static void issue(List<MappingIssue> issues,DayInput day,ExerciseDose e,MappingIssueCode code) {
         issues.add(new MappingIssue(day.dayIndex(),e.stepOrder(),e.variantCode(),code));

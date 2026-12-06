@@ -2239,6 +2239,15 @@ class FlywayPostgresIntegrationTest {
             var baseline=weeklyValidator.validate(code,1,all,java.util.Map.of(),constraints);
             auditWeeklyCandidate(suffix,1,baseline,weeklyValidator.validate(code,1,home,java.util.Map.of(),constraints));
             assertEquals(7,baseline.result().duration().days().size());
+            if(revised.containsKey(suffix)) {
+                var groups=baseline.result().analysis().weekly().muscleGroups();
+                for(String group:java.util.List.of("CHEST","HAMSTRINGS"))
+                    org.junit.jupiter.api.Assertions.assertTrue(groups.stream().anyMatch(g->g.code().equals(group)&&g.primarySets()>0),
+                            suffix+" region group "+group);
+                org.junit.jupiter.api.Assertions.assertFalse(baseline.result().analysis().weekly().noDetectedMissingMuscleMappings());
+                org.junit.jupiter.api.Assertions.assertTrue(baseline.result().analysis().weekly().mappingIssues().stream()
+                        .anyMatch(i->i.code().name().equals("GROUP_ONLY_REGION")));
+            }
             org.junit.jupiter.api.Assertions.assertTrue(baseline.readyForGeneration());
             org.junit.jupiter.api.Assertions.assertFalse(baseline.approvedForPublication());
             if(!revised.containsKey(suffix)) continue;

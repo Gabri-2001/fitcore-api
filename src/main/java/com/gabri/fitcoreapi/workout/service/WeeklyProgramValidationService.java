@@ -12,7 +12,7 @@ import static com.gabri.fitcoreapi.workout.service.WeeklyTrainingAnalysis.Range;
 @Service
 @Transactional(readOnly=true)
 public class WeeklyProgramValidationService {
-    public static final String POLICY_VERSION="weekly-validation-v1";
+    public static final String POLICY_VERSION="weekly-validation-v2";
     private final WeeklyTemplateAnalysisService analysis;
     public WeeklyProgramValidationService(WeeklyTemplateAnalysisService analysis) { this.analysis=analysis; }
 
@@ -88,7 +88,7 @@ public class WeeklyProgramValidationService {
         boolean strengthGoal=result.goals().contains(WorkoutWeekTemplate.ProgramGoal.GENERAL_STRENGTH)
                 ||result.goals().contains(WorkoutWeekTemplate.ProgramGoal.HYPERTROPHY);
         var summary=result.analysis().weekly();
-        if(strengthGoal&&summary.selectionComplete()&&summary.noDetectedMissingMuscleMappings()) {
+        if(strengthGoal&&summary.selectionComplete()&&summary.noDetectedMissingGroupMappings()) {
             var primary=new HashSet<String>();
             summary.muscleGroups().stream().filter(e->e.primarySets()>0).map(WeeklyTrainingAnalysis.Exposure::code).forEach(primary::add);
             for(var group:List.of(MuscleGroup.CHEST,MuscleGroup.BACK,MuscleGroup.SHOULDERS,MuscleGroup.QUADRICEPS,

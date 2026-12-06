@@ -10,7 +10,7 @@ import static com.gabri.fitcoreapi.workout.service.WeeklyTrainingAnalysis.*;
 /** Calendar-day exposure and distribution, never a physiological recovery estimate. */
 public final class WeeklyRecoveryAnalysis {
     private WeeklyRecoveryAnalysis() {}
-    public static final String POLICY_VERSION = "weekly-recovery-v1";
+    public static final String POLICY_VERSION = "weekly-recovery-v2";
     public enum Scope { MUSCLE, GROUP }
     public enum ReviewCode { ADJACENT_PRIMARY_EXPOSURE, LOWER_BODY_AND_CARDIO }
     public enum Relation { SAME_DAY, ADJACENT_DAY }
@@ -36,7 +36,7 @@ public final class WeeklyRecoveryAnalysis {
                                 List<CardioBreakdown> mainCardio, boolean reviewSuggested) {}
     public record Review(ReviewCode code, String group, int firstDay, int secondDay,
                          boolean crossesCycleBoundary) {}
-    public record Report(String policyVersion, boolean selectionComplete, boolean noDetectedMissingMuscleMappings,
+    public record Report(String policyVersion, boolean selectionComplete, boolean noDetectedMissingMuscleMappings, boolean noDetectedMissingGroupMappings,
                          boolean mappingReviewNeeded, List<Integer> excludedDays,
                          int scheduledActiveDays, int includedActiveDays, int resistanceDays,
                          int conventionalResistanceDays, int circuitDays, int cardioDays, int mobilityDays,
@@ -64,6 +64,7 @@ public final class WeeklyRecoveryAnalysis {
             reviews.add(new Review(ReviewCode.LOWER_BODY_AND_CARDIO,null,o.resistanceDay(),o.cardioDay(),o.crossesCycleBoundary()));
         return new Report(POLICY_VERSION,excluded.isEmpty(),
                 results.stream().allMatch(d->d.summary().noDetectedMissingMuscleMappings()),
+                results.stream().allMatch(d->d.summary().noDetectedMissingGroupMappings()),
                 results.stream().anyMatch(d->!d.summary().mappingIssues().isEmpty()),excluded,
                 (int)days.stream().filter(d->d.dayType()!=WorkoutDayType.REST).count(),
                 (int)days.stream().filter(d->d.included()&&d.dayType()!=WorkoutDayType.REST).count(),
@@ -85,7 +86,7 @@ public final class WeeklyRecoveryAnalysis {
                 long conventional=0,circuit=0,unknownRir=0;
                 Integer minRir=null;
                 for(var e:day.exercises()) {
-                    if(!e.resistance() || e.activations().stream().noneMatch(a->a.usable()
+                    if(!e.resistance() || e.activations().stream().noneMatch(a->(scope==Scope.MUSCLE?a.usable():a.usableForGroup())
                             && a.role()!=MuscleRole.STABILIZER
                             && (scope==Scope.MUSCLE?a.muscleCode():a.group().name()).equals(exposure.code()))) continue;
                     if(e.circuitStation()) circuit=Math.addExact(circuit,e.sets());

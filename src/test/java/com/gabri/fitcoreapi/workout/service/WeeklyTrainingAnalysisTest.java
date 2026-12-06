@@ -123,4 +123,26 @@ class WeeklyTrainingAnalysisTest {
         assertThrows(IllegalArgumentException.class,()->analyze(days));
         assertThrows(IllegalArgumentException.class,()->analyze(List.of(rest(1))));
     }
+
+    @Test void regionalCatalogueMappingsContributeOnlyToTheirExplicitGroup() {
+        var press=dose(1,"press",2,List.of(
+                new Activation("PECTORAL_MIDDLE",MuscleGroup.CHEST,MuscleRole.PRIMARY,EvidenceLevel.MEDIUM,3,true,true),
+                new Activation("PECTORAL_UPPER",MuscleGroup.CHEST,MuscleRole.SECONDARY,EvidenceLevel.LOW,3,true,true),
+                new Activation("unrelated-visual",MuscleGroup.CHEST,MuscleRole.PRIMARY,EvidenceLevel.HIGH,3,true,true)));
+        var curl=dose(2,"curl",2,List.of(
+                new Activation("HAMSTRINGS_REGION",MuscleGroup.HAMSTRINGS,MuscleRole.PRIMARY,EvidenceLevel.MEDIUM,3,true,true)));
+        var result=analyze(week(new DayInput(1,WorkoutDayType.FULL_BODY,true,List.of(press,curl),List.of())));
+        var summary=result.weekly();
+        assertEquals(2,exposure(summary.muscleGroups(),"CHEST").primarySets());
+        assertEquals(0,exposure(summary.muscleGroups(),"CHEST").secondarySets());
+        assertEquals(2,exposure(summary.muscleGroups(),"HAMSTRINGS").primarySets());
+        assertTrue(summary.muscles().isEmpty());
+        assertTrue(summary.noDetectedMissingGroupMappings());
+        assertFalse(summary.noDetectedMissingMuscleMappings());
+        assertEquals(2,summary.mappingIssues().stream().filter(i->i.code()==MappingIssueCode.GROUP_ONLY_REGION).count());
+        var chest=result.recovery().muscleGroups().stream().filter(f->f.code().equals("CHEST")).findFirst().orElseThrow();
+        assertEquals(List.of(1),chest.primaryDays());
+        assertEquals(2,chest.exposures().getFirst().conventionalExposureSets());
+        assertTrue(result.recovery().muscles().isEmpty());
+    }
 }
