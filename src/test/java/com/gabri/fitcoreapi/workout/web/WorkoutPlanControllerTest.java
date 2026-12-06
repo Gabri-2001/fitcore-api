@@ -126,4 +126,29 @@ class WorkoutPlanControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Push Pull Legs"));
     }
+
+    @Test
+    void returnsCircuitConfigurationAndRoundAwareTotalsInPlanDetail() throws Exception {
+        var plan=new WorkoutPlan(UUID.randomUUID(),"Circuit plan",null,1,true,LocalDate.of(2026,12,6),null);
+        ReflectionTestUtils.setField(plan,"id",20L);
+        var day=new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Circuit",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED);
+        var variant=org.mockito.Mockito.mock(com.gabri.fitcoreapi.exercise.domain.ExerciseVariant.class);
+        var base=org.mockito.Mockito.mock(com.gabri.fitcoreapi.exercise.domain.Exercise.class);
+        when(variant.getExercise()).thenReturn(base);
+        when(variant.getCode()).thenReturn("press");
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,10,0,1));
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,12,0,2));
+        day.addCircuit("A",1,2,3,30,90,"Easy");
+        plan.addWorkoutDay(day);
+        when(workoutPlanService.getWorkoutPlanDetail(1L,20L)).thenReturn(
+                com.gabri.fitcoreapi.workout.dto.WorkoutPlanDetailResponse.from(plan));
+        mockMvc.perform(get("/api/users/1/workout-plans/20/detail"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[0].circuits[0].rounds").value(3))
+                .andExpect(jsonPath("$.days[0].circuits[0].stationCount").value(2))
+                .andExpect(jsonPath("$.days[0].circuits[0].plannedRestSeconds").value(270))
+                .andExpect(jsonPath("$.days[0].plannedExerciseSets").value(6))
+                .andExpect(jsonPath("$.days[0].exercises[0].sets").value(1));
+    }
 }

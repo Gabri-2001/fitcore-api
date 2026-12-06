@@ -31,6 +31,15 @@ public class CreateWorkoutDayRequest {
         return cardioBlocks == null ? List.of() : cardioBlocks;
     }
 
+    // Missing/null means an older client cannot preserve circuit structure.
+    @Valid
+    private List<@NotNull CreateWorkoutDayCircuitRequest> circuits;
+
+    public boolean hasExplicitCircuits() { return circuits != null; }
+    public List<CreateWorkoutDayCircuitRequest> getCircuits() {
+        return circuits == null ? List.of() : circuits;
+    }
+
     public CreateWorkoutDayRequest() {
     }
 

@@ -759,8 +759,25 @@ function refreshPlanSessionSummary() {
     notice.textContent=(message+cardioNote).trim();
 }
 
+function planHasSavedCircuits(){
+    return !!state.activePlan?.days?.some(day=>day.circuits?.length);
+}
 function renderPlanDays() {
     const container=$('plan-days');
+    const readOnly=planHasSavedCircuits();
+    $('plan-save').disabled=readOnly;
+    $('plan-configure').disabled=readOnly;
+    $('plan-week-muscles').disabled=readOnly;
+    $('plan-day-tabs').closest('.plan-days-panel').hidden=readOnly;
+    if(readOnly){
+        renderPlanHeader();
+        container.innerHTML='<article class="panel" style="padding:20px"><h3>Plan con circuitos · Solo lectura</h3><p>El editor de circuitos aún no está disponible. Tu plan guardado no se modificará.</p>'+
+            state.activePlan.days.map(day=>'<section class="session-card" style="padding:16px;margin-top:12px"><h4>'+escapeHtml(day.name)+'</h4><p>'+
+                Number(day.plannedExerciseSets)+' series planificadas · '+(day.cardioBlocks||[]).length+' bloques de cardio</p>'+
+                (day.circuits||[]).map(c=>'<div class="session-planned-target"><strong>'+escapeHtml(c.name)+'</strong> · '+Number(c.stationCount)+' estaciones · '+Number(c.rounds)+' rondas · pasos '+Number(c.firstExerciseOrder)+'–'+Number(c.lastExerciseOrder)+'<br>Descansos: '+Number(c.transitionRestSeconds)+' s entre estaciones · '+Number(c.roundRestSeconds)+' s entre rondas</div>').join('')+
+                '<p>'+escapeHtml((day.exercises||[]).map(e=>e.exerciseVariantName||e.exerciseVariantCode).join(' · '))+'</p></section>').join('')+'</article>';
+        return;
+    }
     if(!state.planDays.length) {
         container.innerHTML='<div class="empty-state large plan-empty"><strong>Tu plan todavía no tiene días</strong><span>Añade el primero para empezar a organizar tu rutina.</span><button class="button button-primary" data-empty-add-day>+ Añadir día</button></div>';
         renderPlanDayTabs();
@@ -1998,6 +2015,7 @@ function planPayload() {
 
 async function savePlan() {
     if (!requireAuth()) return;
+    if(planHasSavedCircuits())return toast('El editor de circuitos aún no está disponible.',true);
     syncPlanEditor();
     const invalidDuration=document.querySelector('.plan-day-editor [data-exercise-durationSeconds]:invalid');
     if(invalidDuration){
@@ -2825,7 +2843,8 @@ function updateTrainingPreparation(){
             'Pendiente de ejercicios')+'</strong>'+
         '<small>'+(type?'Clasificación del día seleccionado. Se ajustará según las series registradas.':
             'FitCore clasificará la sesión al registrar ejercicios y series.')+'</small>';
-    const valid=!(fromPlan&&!day)&&!state.sessionStarting&&state.currentSession?.status!=='IN_PROGRESS';
+    if(day?.circuits?.length)$('session-plan-preview').textContent=day.name+' · '+day.circuits.length+' circuitos. Ejecución aún no disponible.';
+    const valid=!(fromPlan&&!day)&&!day?.circuits?.length&&!state.sessionStarting&&state.currentSession?.status!=='IN_PROGRESS';
     $('session-start').disabled=!valid;
 }
 
@@ -2886,6 +2905,7 @@ async function startSession() {
     const linkedDay=(state.activePlan?.days||[]).find(day=>day.id===dayId);
     if(fromPlan&&!linkedDay)return toast('Selecciona un día de tu plan antes de iniciar.',true);
     if(fromPlan&&linkedDay.dayType==='REST')return toast('Un día de descanso no se puede iniciar como entrenamiento.',true);
+    if(fromPlan&&linkedDay.circuits?.length)return toast('La ejecución de circuitos aún no está disponible.',true);
     const manual=sessionClassificationMode==='manual';
     const type=manual?chosenSessionType('session-manual-types'):
         (fromPlan&&linkedDay?.dayType!=='REST'?linkedDay?.dayType:null);

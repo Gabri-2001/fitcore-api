@@ -61,7 +61,7 @@ public class WorkoutPlanService {
 
         WorkoutPlan previousActivePlan = workoutPlanRepository.findByUserAndActiveTrue(user).orElse(null);
 
-        if (previousActivePlan != null) rejectCircuitRevision(previousActivePlan);
+        if (previousActivePlan != null) requireExplicitCircuits(previousActivePlan, dayRequests);
 
         UUID planGroupId = previousActivePlan == null
                 ? UUID.randomUUID()
@@ -83,12 +83,11 @@ public class WorkoutPlanService {
 
         newPlan.setUser(user);
 
+        addStructure(newPlan, dayRequests == null ? List.of() : dayRequests);
         if (previousActivePlan != null) {
-            previousActivePlan.deactivate(startDate.minusDays(1));
+            previousActivePlan.deactivate(endDateBefore(startDate, previousActivePlan.getStartDate()));
             newPlan.setPreviousPlan(previousActivePlan);
         }
-
-        addStructure(newPlan, dayRequests == null ? List.of() : dayRequests);
 
         return workoutPlanRepository.save(newPlan);
     }
@@ -168,24 +167,23 @@ public class WorkoutPlanService {
             throw new BusinessRuleException("The revised plan cannot start before the current plan");
         }
 
-        rejectCircuitRevision(current);
+        requireExplicitCircuits(current, dayRequests);
         // Old editors only serialize exercises and would silently remove cardio.
         if (current.getWorkoutDays().stream().anyMatch(day -> !day.getCardioBlocks().isEmpty()) &&
                 (dayRequests == null || dayRequests.isEmpty() ||
                  dayRequests.stream().anyMatch(day -> !day.hasExplicitCardioBlocks())))
             throw new BusinessRuleException("Actualiza el editor para revisar un plan con bloques de cardio");
-        current.deactivate(endDateBefore(effectiveDate, current.getStartDate()));
         WorkoutPlan revised = new WorkoutPlan(current.getPlanGroupId(), name, description,
                 current.getVersion() + 1, true, effectiveDate, null);
         revised.setUser(current.getUser());
         revised.setPreviousPlan(current);
         addStructure(revised, dayRequests == null ? List.of() : dayRequests);
+        current.deactivate(endDateBefore(effectiveDate, current.getStartDate()));
         return workoutPlanRepository.save(revised);
     }
 
     public WorkoutPlan duplicateWorkoutPlan(Long userId, Long workoutPlanId, String name, LocalDate startDate) {
         WorkoutPlan source = getWorkoutPlanById(userId, workoutPlanId);
-        rejectCircuitRevision(source);
         WorkoutPlan active = workoutPlanRepository.findByUserAndActiveTrue(source.getUser()).orElse(null);
         if (active != null) {
             active.deactivate(endDateBefore(startDate, active.getStartDate()));
@@ -198,9 +196,10 @@ public class WorkoutPlanService {
         return workoutPlanRepository.save(duplicate);
     }
 
-    private void rejectCircuitRevision(WorkoutPlan plan) {
-        if (plan.getWorkoutDays().stream().anyMatch(day -> !day.getCircuits().isEmpty()))
-            throw new BusinessRuleException("Actualiza el editor para trabajar con planes que contienen circuitos");
+    private void requireExplicitCircuits(WorkoutPlan plan, List<CreateWorkoutDayRequest> days) {
+        if (plan.getWorkoutDays().stream().anyMatch(day -> !day.getCircuits().isEmpty()) &&
+                (days == null || days.isEmpty() || days.stream().anyMatch(day -> day == null || !day.hasExplicitCircuits())))
+            throw new BusinessRuleException("Actualiza el editor para revisar un plan con circuitos");
     }
 
     private LocalDate endDateBefore(LocalDate newStartDate, LocalDate oldStartDate) {
@@ -217,6 +216,8 @@ public class WorkoutPlanService {
                             .sorted(java.util.Comparator.comparing(WorkoutExercise::getExerciseOrder))
                             .forEach(sourceExercise -> day.addWorkoutExercise(sourceExercise.copyPrescription()));
                     sourceDay.getCardioBlocks().forEach(block -> day.addCardioBlock(block.copyPrescription()));
+                    sourceDay.getCircuits().forEach(c -> day.addCircuit(c.getName(),c.getFirstExerciseOrder(),
+                            c.getLastExerciseOrder(),c.getRounds(),c.getTransitionRestSeconds(),c.getRoundRestSeconds(),c.getInstructions()));
                     target.addWorkoutDay(day);
                 });
     }
@@ -272,10 +273,18 @@ public class WorkoutPlanService {
                     throw new BusinessRuleException(ex.getMessage());
                 }
             }
-            if (!day.getCardioBlocks().isEmpty()) {
+            for (var circuit : dayRequest.getCircuits()) {
+                try {
+                    if (circuit == null) throw new IllegalArgumentException("Circuito vacío");
+                    circuit.addTo(day);
+                } catch (IllegalArgumentException ex) {
+                    throw new BusinessRuleException(ex.getMessage());
+                }
+            }
+            if (!day.getCardioBlocks().isEmpty() || !day.getCircuits().isEmpty()) {
                 for (int position = 1; position <= exerciseOrders.size(); position++)
                     if (!exerciseOrders.contains(position))
-                        throw new BusinessRuleException("El orden conjunto de ejercicios y cardio debe ser consecutivo");
+                        throw new BusinessRuleException("El orden conjunto de actividades debe ser consecutivo");
             }
             plan.addWorkoutDay(day);
         }
