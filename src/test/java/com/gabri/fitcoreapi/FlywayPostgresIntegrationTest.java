@@ -39,7 +39,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(49, version);
+        assertEquals(50, version);
     }
 
     @Autowired
@@ -526,6 +526,94 @@ class FlywayPostgresIntegrationTest {
                 com.gabri.fitcoreapi.workout.domain.WorkoutSessionStatus.COMPLETED,-1L,date.plusDays(2)).orElseThrow();
         assertEquals(sessionId,previous.getWorkoutSession().getId());
         org.junit.jupiter.api.Assertions.assertNotEquals(skippedId,previous.getWorkoutSession().getId());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void loadsAllThirteenSeededBeginnerTemplatesWithExactAuditedOptions() throws Exception {
+        var resource = new org.springframework.core.io.ClassPathResource("fitcore/beginner-template-catalog-audit.psv");
+        java.util.List<String> expectedOptions;
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            expectedOptions=reader.lines().skip(1).sorted().toList();
+        }
+        var actualOptions=new java.util.ArrayList<String>();
+        var expectedSets=java.util.Map.ofEntries(
+                java.util.Map.entry("PUSH",10L),java.util.Map.entry("PULL",8L),java.util.Map.entry("LEGS",10L),
+                java.util.Map.entry("UPPER",12L),java.util.Map.entry("LOWER",10L),java.util.Map.entry("FULL_BODY",12L),
+                java.util.Map.entry("ARMS",8L),java.util.Map.entry("CORE",8L),java.util.Map.entry("CONDITIONING",8L),
+                java.util.Map.entry("MOBILITY",4L),java.util.Map.entry("MIXED",6L),
+                java.util.Map.entry("REST",0L),java.util.Map.entry("CARDIO",0L));
+        var templates=new java.util.HashMap<String,com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate>();
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            String key="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            var template=templateRepository.findByCodeAndVersion(key,1).orElseThrow();
+            templates.put(type.name(),template);
+            assertEquals(type,template.getDayType());
+            assertEquals("BEGINNER",template.getExperienceLevel().name());
+            assertEquals(expectedSets.get(type.name()).longValue(),template.getPlannedPrimarySets());
+            var steps=template.getOrderedSteps();
+            assertEquals(java.util.stream.IntStream.rangeClosed(1,steps.size()).boxed().toList(),
+                    steps.stream().map(s->s.order()).toList());
+            for(var e:template.getExercises()){
+                var d=e.getPrescription();
+                actualOptions.add(String.join("|",type.name(),Integer.toString(e.getExerciseOrder()),
+                        Integer.toString(e.getOptionOrder()),e.getVariant().getCode(),d.getUnit().name(),d.getCountingMode().name()));
+                org.junit.jupiter.api.Assertions.assertTrue(!e.getRequirementNotes().isBlank());
+                int expectedDose=type.name().equals("MOBILITY")||type.name().equals("CONDITIONING")?1:2;
+                assertEquals(expectedDose,d.getSets());
+                if(d.getUnit().name().equals("SECONDS")||type.name().equals("MOBILITY")||type.name().equals("CONDITIONING")){
+                    org.junit.jupiter.api.Assertions.assertNull(d.getTargetRirMin());
+                    org.junit.jupiter.api.Assertions.assertNull(d.getTargetRirMax());
+                }else{
+                    assertEquals(3,d.getTargetRirMin());assertEquals(4,d.getTargetRirMax());
+                }
+            }
+            assertEquals(type.name().equals("CONDITIONING")?1:0,template.getCircuits().size());
+            assertEquals(type.name().equals("CARDIO")||type.name().equals("MIXED")?3:0,template.getCardioBlocks().size());
+            for(var block:template.getCardioBlocks()){
+                org.junit.jupiter.api.Assertions.assertNull(block.getPrescription().getTargetDistanceMeters());
+                org.junit.jupiter.api.Assertions.assertNotEquals("VIGOROUS",block.getPrescription().getIntensity().name());
+            }
+        }
+        assertEquals(13,templates.size());
+        assertEquals(expectedOptions,actualOptions.stream().sorted().toList());
+        assertEquals(0,templates.get("REST").getOrderedSteps().size());
+        var core=templates.get("CORE").getPrimaryExercises();
+        assertEquals(15,core.get(2).getPrescription().getTargetMin());
+        assertEquals(25,core.get(2).getPrescription().getTargetMax());
+        assertEquals(20,core.get(3).getPrescription().getTargetMax());
+        var lower=templates.get("LOWER").getOrderedSteps().get(3).options();
+        assertEquals(6,lower.getFirst().getPrescription().getTargetMin());
+        assertEquals(8,lower.getFirst().getPrescription().getTargetMax());
+        assertEquals(8,lower.getLast().getPrescription().getTargetMin());
+        assertEquals(12,lower.getLast().getPrescription().getTargetMax());
+        var mobility=templates.get("MOBILITY").getPrimaryExercises().getFirst();
+        assertEquals(12,mobility.getPrescription().getTargetMin());
+        assertEquals(20,mobility.getPrescription().getTargetMax());
+        org.junit.jupiter.api.Assertions.assertTrue(mobility.getRationale().contains("cada dirección"));
+        var conditioning=templates.get("CONDITIONING");
+        assertEquals(1,conditioning.getExecutionBlocks().size());
+        var circuit=conditioning.getCircuits().getFirst();
+        assertEquals(2,circuit.getRounds());
+        assertEquals(480L,circuit.getPlannedRestSeconds());
+        assertEquals(java.util.List.of(8,5,10,10),conditioning.getPrimaryExercises().stream()
+                .map(e->e.getPrescription().getTargetMin()).toList());
+        assertEquals(java.util.List.of(10,8,12,15),conditioning.getPrimaryExercises().stream()
+                .map(e->e.getPrescription().getTargetMax()).toList());
+        org.junit.jupiter.api.Assertions.assertTrue(conditioning.getExercises().stream()
+                .allMatch(e->e.getPrescription().getRestSeconds()==0));
+        var cardio=templates.get("CARDIO").getCardioBlocks();
+        assertEquals(java.util.List.of(300,600,300),cardio.stream().map(b->b.getPrescription().getDurationMinSeconds()).toList());
+        assertEquals(java.util.List.of(300,1200,300),cardio.stream().map(b->b.getPrescription().getDurationMaxSeconds()).toList());
+        assertEquals(java.util.List.of("WARM_UP","MAIN","COOL_DOWN"),cardio.stream().map(b->b.getPrescription().getPhase().name()).toList());
+        var mixed=templates.get("MIXED");
+        assertEquals(java.util.List.of(1,5,6),mixed.getCardioBlocks().stream().map(b->b.getBlockOrder()).toList());
+        assertEquals(java.util.List.of("WALK","STATIONARY_BIKE","STATIONARY_BIKE"),
+                mixed.getCardioBlocks().stream().map(b->b.getPrescription().getModality().name()).toList());
+        assertEquals(java.util.List.of(300,900,300),mixed.getCardioBlocks().stream().map(b->b.getPrescription().getDurationMaxSeconds()).toList());
+        assertEquals(java.util.List.of(150,150,120),mixed.getPrimaryExercises().stream()
+                .map(e->e.getPrescription().getRestSeconds()).toList());
     }
 
     @Test
