@@ -2069,4 +2069,69 @@ class FlywayPostgresIntegrationTest {
         all.remove(com.gabri.fitcoreapi.workout.domain.TemplateCapability.SAFE_WALKING_SURFACE);
         assertEquals(java.util.List.of(2,5),blockedWeeklyPositions("strength-endurance",all));
     }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.WeeklyTemplateAnalysisService weeklyAnalysis;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void analyzesAllSeededWeeksWithRealSelectedCatalogueData() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        record Expected(String suffix,long strength,long circuit,long mobility,long cardioMin,long cardioMax) {}
+        var cases=java.util.List.of(new Expected("full-body-2",24,0,0,0,0),
+                new Expected("full-body-3",36,0,0,0,0),new Expected("upper-lower-4",44,0,0,0,0),
+                new Expected("strength-endurance",24,0,0,2400,3600),new Expected("conditioning",0,16,0,1200,1800),
+                new Expected("cardio-mobility",0,0,8,3600,5400));
+        int plansBefore=jdbcTemplate.queryForObject("select count(*) from workout_plans",Integer.class);
+        for(var e:cases) {
+            var result=weeklyAnalysis.analyze("fitcore-beginner-week-"+e.suffix(),1,all);
+            var report=result.analysis();
+            var s=report.weekly();
+            org.junit.jupiter.api.Assertions.assertTrue(s.selectionComplete(),e.suffix());
+            assertEquals(7,report.days().size());
+            assertEquals(7,result.selections().size());
+            assertEquals(report.scheduledActiveDays(),report.includedActiveDays());
+            assertEquals(e.strength(),s.conventionalResistanceSets(),e.suffix());
+            assertEquals(e.circuit(),s.circuitStationSets(),e.suffix());
+            assertEquals(e.mobility(),s.mobilitySets(),e.suffix());
+            assertEquals(e.strength()+e.circuit()+e.mobility(),s.totalExerciseSets(),e.suffix());
+            assertEquals(0,s.otherExerciseSets(),e.suffix());
+            assertEquals(e.cardioMin(),s.cardioSeconds().min(),e.suffix());
+            assertEquals(e.cardioMax(),s.cardioSeconds().max(),e.suffix());
+            if(e.strength()+e.circuit()>0) {
+                org.junit.jupiter.api.Assertions.assertFalse(s.muscles().isEmpty(),e.suffix());
+                org.junit.jupiter.api.Assertions.assertFalse(s.mappingVersions().isEmpty(),e.suffix());
+            } else org.junit.jupiter.api.Assertions.assertTrue(s.muscles().isEmpty(),e.suffix());
+        }
+        assertEquals(plansBefore,jdbcTemplate.queryForObject("select count(*) from workout_plans",Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void weeklyAnalysisUsesExactOccurrencePreferencesAndFlagsExcludedDays() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var code="fitcore-beginner-week-full-body-2";
+        var result=weeklyAnalysis.analyze(code,1,all,java.util.Map.of(4,java.util.Map.of(5,3)));
+        var first=result.selections().get(0).report().resolution().steps().get(4).selected();
+        var fourth=result.selections().get(3).report().resolution().steps().get(4).selected();
+        assertEquals("seatedCableRowNeutralGrip",first.variantCode());
+        assertEquals("oneArmDumbbellRowChestSupportedIncline",fourth.variantCode());
+        assertEquals("PER_SIDE",fourth.dose().countingMode());
+        assertEquals(24,result.analysis().weekly().totalExerciseSets());
+        var base=weeklyAnalysis.analyze(code,1,all).analysis();
+        assertEquals(base.weekly().exerciseRepetitions().min()+16,result.analysis().weekly().exerciseRepetitions().min());
+        assertEquals(base.weekly().exerciseRepetitions().max()+24,result.analysis().weekly().exerciseRepetitions().max());
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var partial=weeklyAnalysis.analyze("fitcore-beginner-week-conditioning",1,home);
+        org.junit.jupiter.api.Assertions.assertFalse(partial.analysis().weekly().selectionComplete());
+        assertEquals(3,partial.analysis().scheduledActiveDays());
+        assertEquals(2,partial.analysis().includedActiveDays());
+        assertEquals(16,partial.analysis().weekly().circuitStationSets());
+        assertEquals(0,partial.analysis().weekly().cardioSeconds().max());
+        org.junit.jupiter.api.Assertions.assertFalse(partial.analysis().days().get(2).included());
+        org.junit.jupiter.api.Assertions.assertFalse(partial.selections().get(2).report().readyForGeneration());
+        org.junit.jupiter.api.Assertions.assertThrows(com.gabri.fitcoreapi.common.exception.BusinessRuleException.class,
+                ()->weeklyAnalysis.analyze(code,1,all,java.util.Map.of(8,java.util.Map.of(1,1))));
+    }
 }
