@@ -42,7 +42,7 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(56, version);
+        assertEquals(57, version);
     }
 
     @Autowired
@@ -2660,5 +2660,76 @@ class FlywayPostgresIntegrationTest {
         assertEquals(1,revision.getWorkoutDays().getFirst().getCircuits().size());
         assertEquals(3,revision.getWorkoutDays().get(1).getCardioBlocks().size());
         assertEquals(java.util.List.of(1,3,5),generatedPlanService.getWorkoutPlanById(user.getId(),original.id()).getWorkoutDays().stream().map(d->d.getWeekPosition()).toList());
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.personalization.TrainingProfileService trainingProfiles;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void trainingProfileVersionsPreserveUnknownAndConfirmedCollections() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Training profile","training-profile@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other profile","other-profile@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);
+        templateEntityManager.persist(new com.gabri.fitcoreapi.auth.domain.UserCredential(user,"test-hash",
+                com.gabri.fitcoreapi.auth.domain.UserRole.USER));
+        templateEntityManager.flush();
+        long uid=user.getId(),otherId=other.getId();
+        var bearer="Bearer "+templateJwt.generateToken(org.springframework.security.core.userdetails.User.withUsername(user.getEmail())
+                .password("test-hash").roles("USER").build());
+        var base="/api/users/"+uid+"/training-profiles";
+        var foreign="/api/users/"+otherId+"/training-profiles";
+        long plans=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        long goals=jdbcTemplate.queryForObject("select count(*) from goal_profiles",Long.class);
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base+"/active"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base+"/active").header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        var first="{\"expectedVersion\":0,\"profile\":{}}";
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(base+"/active")
+                .header("Authorization",bearer).contentType("application/json").content(first))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.version").value(1));
+        var second="""
+                {"expectedVersion":1,"profile":{"experience":"ADVANCED","guidance":"GUIDED","scope":"NOT_ANSWERED",
+                  "availability":{"positions":[1,4],"budgets":[{"position":1,"minutes":45}],"weeklyMinutes":90},
+                  "inventory":[],"excludedVariantCodes":["chestPressMachinePronatedMediumGrip"]}}
+                """;
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(base+"/active")
+                .header("Authorization",bearer).contentType("application/json").content(second))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.version").value(2));
+        templateEntityManager.flush();jdbcTemplate.execute("SET CONSTRAINTS ALL IMMEDIATE");templateEntityManager.clear();
+        var previous=trainingProfiles.version(uid,1).profile();var current=trainingProfiles.current(uid).profile();
+        org.junit.jupiter.api.Assertions.assertNull(previous.inventory());
+        org.junit.jupiter.api.Assertions.assertNull(previous.availability());
+        assertEquals(java.util.Set.of(),current.inventory());
+        assertEquals(java.util.Set.of(1,4),current.availability().positions());
+        assertEquals(java.util.Map.of(1,45),current.availability().minutesByPosition());
+        assertEquals(java.util.Set.of("chestPressMachinePronatedMediumGrip"),current.excludedVariantCodes());
+        assertEquals(2,trainingProfiles.history(uid).size());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(base+"/active")
+                .header("Authorization",bearer).contentType("application/json").content(second.replace("expectedVersion\":1","expectedVersion\":2")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.version").value(2));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(base+"/active")
+                .header("Authorization",bearer).contentType("application/json").content(first))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(foreign+"/versions/1").header("Authorization",bearer))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(foreign+"/active")
+                .header("Authorization",bearer).contentType("application/json").content(first))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        for(String invalid:java.util.List.of("{bad","{\"expectedVersion\":2,\"profile\":{\"experience\":\"UNKNOWN\"}}",
+                "{\"expectedVersion\":2,\"profile\":{\"excludedVariantCodes\":[\"unknown_variant\"]}}",
+                "{\"expectedVersion\":2,\"profile\":{\"availability\":{\"positions\":[1,1]}}}")){
+            templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(base+"/active")
+                    .header("Authorization",bearer).contentType("application/json").content(invalid))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        }
+        assertEquals(2,trainingProfiles.history(uid).size());
+        assertEquals(0,trainingProfiles.history(otherId).size());
+        assertEquals(plans,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+        assertEquals(goals,jdbcTemplate.queryForObject("select count(*) from goal_profiles",Long.class));
     }
 }

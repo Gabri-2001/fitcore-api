@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ExerciseVariantRepository extends JpaRepository<ExerciseVariant, Long>, JpaSpecificationExecutor<ExerciseVariant> {
+    List<ExerciseVariant> findByCodeIn(java.util.Collection<String> codes);
+
     @Override
     @EntityGraph(attributePaths = "exercise")
     Page<ExerciseVariant> findAll(Specification<ExerciseVariant> specification, Pageable pageable);
