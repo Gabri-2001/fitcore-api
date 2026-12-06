@@ -18,9 +18,10 @@ public interface WorkoutSessionExerciseRepository extends JpaRepository<WorkoutS
     @EntityGraph(attributePaths = {"exerciseVariant", "workoutExercise"})
     Optional<WorkoutSessionExercise> findByIdAndWorkoutSessionUserId(Long id, Long userId);
 
-    Optional<WorkoutSessionExercise> findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDesc(
+    Optional<WorkoutSessionExercise> findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualAndSetLogsCompletedTrueOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDescIdDesc(
             Long userId,
             Long exerciseVariantId,
+            com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode,
             WorkoutSessionStatus status,
             Long excludedSessionId,
             LocalDate latestDate

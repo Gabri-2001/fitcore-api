@@ -18,6 +18,20 @@ public class WorkoutSessionExerciseResponse {
     private Integer performedDurationMinutes;
     private BigDecimal estimatedCaloriesBurned;
     private String notes;
+    private com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode;
+    public com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
+    private Long circuitId;
+    public Long getCircuitId() { return circuitId; }
+    private Integer plannedExerciseOrder;
+    private Integer plannedSets;
+    private BigDecimal plannedDistanceMeters;
+    private Integer plannedRestSeconds;
+    private Integer plannedReps;
+    private Integer plannedRepsMax;
+    private Integer plannedDurationSeconds;
+    private Integer plannedDurationMaxSeconds;
+    private Integer plannedRirMin;
+    private Integer plannedRirMax;
 
     public WorkoutSessionExerciseResponse(
             Long id,
@@ -48,7 +62,7 @@ public class WorkoutSessionExerciseResponse {
     }
 
     public static WorkoutSessionExerciseResponse from(WorkoutSessionExercise sessionExercise) {
-        return new WorkoutSessionExerciseResponse(
+        var response = new WorkoutSessionExerciseResponse(
                 sessionExercise.getId(),
                 sessionExercise.getWorkoutExercise() == null ? null : sessionExercise.getWorkoutExercise().getId(),
                 sessionExercise.getExerciseVariant().getCode(),
@@ -62,7 +76,31 @@ public class WorkoutSessionExerciseResponse {
                 sessionExercise.getEstimatedCaloriesBurned(),
                 sessionExercise.getNotes()
         );
+        response.circuitId = sessionExercise.getCircuit()==null?null:sessionExercise.getCircuit().getId();
+        response.countingMode = sessionExercise.getCountingMode();
+        response.plannedExerciseOrder = sessionExercise.getPlannedExerciseOrder();
+        response.plannedSets = sessionExercise.getPlannedSets();
+        response.plannedReps = sessionExercise.getPlannedReps();
+        response.plannedRepsMax = sessionExercise.getPlannedRepsMax();
+        response.plannedDurationSeconds = sessionExercise.getPlannedDurationSeconds();
+        response.plannedDurationMaxSeconds = sessionExercise.getPlannedDurationMaxSeconds();
+        response.plannedRirMin = sessionExercise.getPlannedRirMin();
+        response.plannedRirMax = sessionExercise.getPlannedRirMax();
+        response.plannedDistanceMeters = sessionExercise.getPlannedDistanceMeters();
+        response.plannedRestSeconds = sessionExercise.getPlannedRestSeconds();
+        return response;
     }
+
+    public Integer getPlannedExerciseOrder() { return plannedExerciseOrder; }
+    public Integer getPlannedSets() { return plannedSets; }
+    public BigDecimal getPlannedDistanceMeters() { return plannedDistanceMeters; }
+    public Integer getPlannedRestSeconds() { return plannedRestSeconds; }
+    public Integer getPlannedReps() { return plannedReps; }
+    public Integer getPlannedRepsMax() { return plannedRepsMax; }
+    public Integer getPlannedDurationSeconds() { return plannedDurationSeconds; }
+    public Integer getPlannedDurationMaxSeconds() { return plannedDurationMaxSeconds; }
+    public Integer getPlannedRirMin() { return plannedRirMin; }
+    public Integer getPlannedRirMax() { return plannedRirMax; }
 
     public Long getId() {
         return id;

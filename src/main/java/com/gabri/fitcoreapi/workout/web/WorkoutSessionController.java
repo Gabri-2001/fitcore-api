@@ -17,6 +17,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import com.gabri.fitcoreapi.workout.dto.RecordSessionCardioRequest;
+import com.gabri.fitcoreapi.workout.dto.RecordCircuitStationRequest;
+import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCircuitResponse;
+import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCardioBlockResponse;
+import com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest;
 
 @Tag(name = "Workout Sessions", description = "Operations related to real workout sessions")
 @RestController
@@ -36,19 +41,102 @@ public class WorkoutSessionController {
             @Parameter(description = "User id") @PathVariable Long userId,
             @Valid @RequestBody CreateWorkoutSessionRequest request
     ) {
-        WorkoutSession workoutSession = workoutSessionService.createWorkoutSession(
-                userId,
-                request.getWorkoutDayId(),
-                request.getSessionDate(),
-                request.getSessionCategory(),
-                request.getSessionIntensity(),
-                request.getDurationMinutes(),
-                request.getNotes(),
-                request.getEstimatedTotalCaloriesBurned()
-        );
+        // Requests from older clients keep the original service entry point.
+        // The new type-aware path is used only when the user supplies a choice.
+        WorkoutSession workoutSession = request.isSupportsSessionCircuits()
+                ? workoutSessionService.createWorkoutSession(
+                        userId, request.getWorkoutDayId(), request.getSessionDate(),
+                        request.getSessionCategory(), request.getSessionIntensity(),
+                        request.getDurationMinutes(), request.getNotes(),
+                        request.getEstimatedTotalCaloriesBurned(), request.getTrainingDayType(),
+                        request.isTrainingDayTypeManual(),request.isSupportsSessionCardio(),true)
+                : request.isSupportsSessionCardio()
+                ? workoutSessionService.createWorkoutSession(
+                        userId, request.getWorkoutDayId(), request.getSessionDate(),
+                        request.getSessionCategory(), request.getSessionIntensity(),
+                        request.getDurationMinutes(), request.getNotes(),
+                        request.getEstimatedTotalCaloriesBurned(), request.getTrainingDayType(),
+                        request.isTrainingDayTypeManual(), true)
+                : request.getTrainingDayType() == null
+                && !request.isTrainingDayTypeManual()
+                ? workoutSessionService.createWorkoutSession(
+                        userId, request.getWorkoutDayId(), request.getSessionDate(),
+                        request.getSessionCategory(), request.getSessionIntensity(),
+                        request.getDurationMinutes(), request.getNotes(),
+                        request.getEstimatedTotalCaloriesBurned())
+                : workoutSessionService.createWorkoutSession(
+                        userId, request.getWorkoutDayId(), request.getSessionDate(),
+                        request.getSessionCategory(), request.getSessionIntensity(),
+                        request.getDurationMinutes(), request.getNotes(),
+                        request.getEstimatedTotalCaloriesBurned(), request.getTrainingDayType(),
+                        request.isTrainingDayTypeManual());
 
         URI location = URI.create("/api/users/" + userId + "/workout-sessions/" + workoutSession.getId());
         return ResponseEntity.created(location).body(WorkoutSessionResponse.from(workoutSession));
+    }
+
+    @Operation(summary = "Load the exercises of the linked plan day into an empty, in-progress session")
+    @PostMapping("/{workoutSessionId}/import-planned-exercises")
+    public WorkoutSessionResponse importPlannedExercises(
+            @PathVariable Long userId, @PathVariable Long workoutSessionId,
+            @RequestParam(defaultValue = "false") boolean supportsSessionCardio,
+            @RequestParam(defaultValue = "false") boolean supportsSessionCircuits
+    ) {
+        return WorkoutSessionResponse.from(supportsSessionCircuits
+                ? workoutSessionService.importPlannedExercises(userId,workoutSessionId,supportsSessionCardio,true)
+                : supportsSessionCardio
+                ? workoutSessionService.importPlannedExercises(userId, workoutSessionId, true)
+                : workoutSessionService.importPlannedExercises(userId, workoutSessionId));
+    }
+
+    @GetMapping("/{workoutSessionId}/circuits")
+    public List<WorkoutSessionCircuitResponse> listCircuits(@PathVariable Long userId,@PathVariable Long workoutSessionId) {
+        return workoutSessionService.listCircuits(userId,workoutSessionId);
+    }
+
+    @PutMapping("/{workoutSessionId}/circuits/{circuitId}/rounds/{round}/stations/{station}/result")
+    public WorkoutSessionCircuitResponse recordCircuitStation(@PathVariable Long userId,@PathVariable Long workoutSessionId,
+            @PathVariable Long circuitId,@PathVariable int round,@PathVariable int station,
+            @Valid @RequestBody RecordCircuitStationRequest request) {
+        return workoutSessionService.recordCircuitStation(userId,workoutSessionId,circuitId,round,station,request);
+    }
+
+    @PutMapping("/{workoutSessionId}/circuits/{circuitId}/rounds/{round}/stations/{station}/skip")
+    public WorkoutSessionCircuitResponse skipCircuitStation(@PathVariable Long userId,@PathVariable Long workoutSessionId,
+            @PathVariable Long circuitId,@PathVariable int round,@PathVariable int station) {
+        return workoutSessionService.skipCircuitStation(userId,workoutSessionId,circuitId,round,station);
+    }
+
+    @PutMapping("/{workoutSessionId}/circuits/{circuitId}/skip-remaining")
+    public WorkoutSessionCircuitResponse skipRemainingCircuit(@PathVariable Long userId,@PathVariable Long workoutSessionId,
+            @PathVariable Long circuitId) {
+        return workoutSessionService.skipRemainingCircuit(userId,workoutSessionId,circuitId);
+    }
+
+    @GetMapping("/{workoutSessionId}/cardio-blocks")
+    public List<WorkoutSessionCardioBlockResponse> listCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId) {
+        return workoutSessionService.listCardio(userId, workoutSessionId);
+    }
+
+    @PostMapping("/{workoutSessionId}/cardio-blocks")
+    @ResponseStatus(HttpStatus.CREATED)
+    public WorkoutSessionCardioBlockResponse addFreeCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId, @Valid @RequestBody CreateWorkoutDayCardioBlockRequest request) {
+        return workoutSessionService.addFreeCardio(userId, workoutSessionId, request);
+    }
+
+    @PutMapping("/{workoutSessionId}/cardio-blocks/{blockId}/result")
+    public WorkoutSessionCardioBlockResponse recordCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId, @PathVariable Long blockId,
+            @Valid @RequestBody RecordSessionCardioRequest request) {
+        return workoutSessionService.recordCardio(userId, workoutSessionId, blockId, request);
+    }
+
+    @PutMapping("/{workoutSessionId}/cardio-blocks/{blockId}/skip")
+    public WorkoutSessionCardioBlockResponse skipCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId, @PathVariable Long blockId) {
+        return workoutSessionService.skipCardio(userId, workoutSessionId, blockId);
     }
 
     @Operation(summary = "Get workout sessions of a user, optionally filtered by date range")
@@ -92,7 +180,8 @@ public class WorkoutSessionController {
         return WorkoutSessionResponse.from(workoutSessionService.updateWorkoutSession(
                 userId, workoutSessionId, request.sessionDate(), request.sessionCategory(),
                 request.sessionIntensity(), request.durationMinutes(), request.notes(),
-                request.estimatedTotalCaloriesBurned()));
+                request.estimatedTotalCaloriesBurned(), request.trainingDayType(),
+                request.trainingDayTypeManual()));
     }
 
     @Operation(summary = "Complete an in-progress workout session")

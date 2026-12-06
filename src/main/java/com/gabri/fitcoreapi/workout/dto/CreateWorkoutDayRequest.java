@@ -16,8 +16,29 @@ public class CreateWorkoutDayRequest {
     private Integer dayOrder;
     @NotNull
     private WorkoutDayType dayType;
+    // Null means a legacy client: respect the historically selected dayType.
+    private Boolean dayTypeManual;
+
     @Valid
     private List<CreateWorkoutExerciseRequest> exercises = new ArrayList<>();
+
+    // Null means the client does not understand cardio; empty means explicitly no blocks.
+    @Valid
+    private List<@NotNull CreateWorkoutDayCardioBlockRequest> cardioBlocks;
+
+    public boolean hasExplicitCardioBlocks() { return cardioBlocks != null; }
+    public List<CreateWorkoutDayCardioBlockRequest> getCardioBlocks() {
+        return cardioBlocks == null ? List.of() : cardioBlocks;
+    }
+
+    // Missing/null means an older client cannot preserve circuit structure.
+    @Valid
+    private List<@NotNull CreateWorkoutDayCircuitRequest> circuits;
+
+    public boolean hasExplicitCircuits() { return circuits != null; }
+    public List<CreateWorkoutDayCircuitRequest> getCircuits() {
+        return circuits == null ? List.of() : circuits;
+    }
 
     public CreateWorkoutDayRequest() {
     }
@@ -25,5 +46,6 @@ public class CreateWorkoutDayRequest {
     public String getName() { return name; }
     public Integer getDayOrder() { return dayOrder; }
     public WorkoutDayType getDayType() { return dayType; }
+    public boolean isDayTypeManual() { return dayTypeManual == null || dayTypeManual; }
     public List<CreateWorkoutExerciseRequest> getExercises() { return exercises == null ? List.of() : exercises; }
 }

@@ -39,6 +39,1457 @@ class FlywayPostgresIntegrationTest {
         Integer version = jdbcTemplate.queryForObject(
                 "select max(cast(version as integer)) from flyway_schema_history where success = true",
                 Integer.class);
-        assertEquals(18, version);
+        assertEquals(51, version);
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.repository.WorkoutDayTemplateRepository templateRepository;
+
+    @Autowired
+    com.gabri.fitcoreapi.exercise.repository.ExerciseVariantRepository variantRepository;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsVersionedTemplateWithIndependentOptions() {
+        var template = new com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate(
+                "test-push", 1, "Test push",
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.PUSH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                null, "integration test");
+        var prescription = new com.gabri.fitcoreapi.workout.domain.TrainingPrescription(
+                2, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.Unit.REPETITIONS,
+                8, 12, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL,
+                3, 4, 150);
+        template.addOption(1, 1, variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow(), prescription, null, null);
+        template.addOption(1, 2, variantRepository.findByCodeAndActiveTrue("chestPressMachineNeutralMediumGrip").orElseThrow(), prescription, null, null);
+        templateRepository.saveAndFlush(template);
+        var found = templateRepository.findByCodeAndVersion("test-push", 1).orElseThrow();
+        assertEquals(2, found.getExercises().size());
+        assertEquals(1, found.getPrimaryExercises().size());
+        assertEquals(12, found.getPrimaryExercises().getFirst().getPrescription().getTargetMax());
+        assertEquals(2, jdbcTemplate.queryForObject("select count(*) from workout_template_exercises where template_id = ?", Integer.class, found.getId()));
+    }
+
+    @jakarta.persistence.PersistenceContext
+    jakarta.persistence.EntityManager templateEntityManager;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsAndReloadsMixedTemplateWithoutCreatingExecutedActivities() {
+        var template = new com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate(
+                "test-mixed-v39", 1, "Mixed test",
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                null, "integration test");
+        var warmUp = new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.WALK,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.WARM_UP,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.EASY, 300, 300, null);
+        var main = new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE, 600, 900, null);
+        var prescription = new com.gabri.fitcoreapi.workout.domain.TrainingPrescription(
+                2, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.Unit.REPETITIONS, 8, 12,
+                com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL, 3, 4, 150);
+        int activitiesBefore = jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class);
+        template.addCardioBlock(1, warmUp, "Easy");
+        template.addOption(2, 1, variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow(), prescription, null, null);
+        template.addCardioBlock(3, main, "Moderate");
+        templateRepository.saveAndFlush(template);
+        templateEntityManager.clear();
+        var found = templateRepository.findByCodeAndVersion("test-mixed-v39", 1).orElseThrow();
+        assertEquals(java.util.List.of(1,2,3), found.getOrderedSteps().stream()
+                .map(com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.OrderedStep::order).toList());
+        assertEquals(1, found.getPrimaryExercises().size());
+        assertEquals(900, found.getCardioBlocks().get(1).getPrescription().getDurationMaxSeconds());
+        org.junit.jupiter.api.Assertions.assertNull(found.getCardioBlocks().get(1).getPrescription().getTargetDistanceMeters());
+        assertEquals(2, jdbcTemplate.queryForObject("select count(*) from workout_template_cardio_blocks where template_id = ?", Integer.class, found.getId()));
+        assertEquals(activitiesBefore, jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsAndReloadsCircuitWithSingleStationDefinitions() {
+        var template = new com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate(
+                "test-circuit-v40", 1, "Circuit test",
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.CONDITIONING,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                null, "integration test");
+        var station = new com.gabri.fitcoreapi.workout.domain.TrainingPrescription(
+                1, com.gabri.fitcoreapi.workout.domain.TrainingPrescription.Unit.REPETITIONS, 8, 10,
+                com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL, 3, 4, 0);
+        var codes = java.util.List.of("airSquatBodyweight", "pushUpKneesBodyweight",
+                "gluteBridgeBodyweightFloor", "standingCalfRaiseBodyweight");
+        for (int i=0; i<codes.size(); i++)
+            template.addOption(i+1, 1, variantRepository.findByCodeAndActiveTrue(codes.get(i)).orElseThrow(), station, null, null);
+        template.addCircuit("Basic circuit", 1, 4, 2, 60, 120, "Comfortable pace");
+        templateRepository.saveAndFlush(template);
+        templateEntityManager.clear();
+        var found = templateRepository.findByCodeAndVersion("test-circuit-v40", 1).orElseThrow();
+        assertEquals(4, found.getPrimaryExercises().size());
+        assertEquals(1, found.getExecutionBlocks().size());
+        assertEquals(8L, found.getPlannedPrimarySets());
+        assertEquals(480L, found.getCircuits().getFirst().getPlannedRestSeconds());
+        assertEquals(codes, found.getExecutionBlocks().getFirst().steps().stream()
+                .map(s -> s.options().getFirst().getVariant().getCode()).toList());
+        assertEquals(4, jdbcTemplate.queryForObject("select count(*) from workout_template_exercises where template_id = ?", Integer.class, found.getId()));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from workout_template_circuits where template_id = ?", Integer.class, found.getId()));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> found.addCircuit("Stored", 1, 2, 2, 60, 120, null));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsSavedPlanRangesAndFixedLegacyTargets() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Plan range test","v41-plan-range@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan = new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Range test",null,1,true,java.time.LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        var day = new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Push",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.PUSH);
+        var variant = variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var ranged = new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,8,150,1);
+        ranged.configureTargetExtensions(12,null,3,4);
+        day.addWorkoutExercise(ranged);
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,10,90,2));
+        plan.addWorkoutDay(day);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id = plan.getId();
+        templateEntityManager.clear();
+        var loaded = templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutPlan.class,id);
+        var rows = loaded.getWorkoutDays().getFirst().getWorkoutExercises().stream()
+                .sorted(java.util.Comparator.comparing(com.gabri.fitcoreapi.workout.domain.WorkoutExercise::getExerciseOrder)).toList();
+        assertEquals(12,rows.getFirst().getRepsMax());
+        assertEquals(4,rows.getFirst().getTargetRirMax());
+        assertEquals(10,rows.getLast().getReps());
+        org.junit.jupiter.api.Assertions.assertNull(rows.getLast().getRepsMax());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void savesPairedSideTargetsAndKeepsLegacyMode() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Side test","v42-side@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan = new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Side test",null,1,true,java.time.LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        var day = new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Core",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.CORE);
+        var variant = variantRepository.findByCodeAndActiveTrue("sidePlankBodyweightKneeBent").orElseThrow();
+        var paired = new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,null,60,1,20,null);
+        paired.configureTargetExtensions(null,30,null,null);
+        paired.configureCountingMode(com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.PER_SIDE);
+        day.addWorkoutExercise(paired);
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,null,60,2,20,null));
+        plan.addWorkoutDay(day);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id = plan.getId();
+        templateEntityManager.clear();
+        var loaded = templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutPlan.class,id);
+        var rows=loaded.getWorkoutDays().getFirst().getWorkoutExercises().stream()
+                .sorted(java.util.Comparator.comparing(com.gabri.fitcoreapi.workout.domain.WorkoutExercise::getExerciseOrder)).toList();
+        assertEquals("PER_SIDE",rows.getFirst().getCountingMode().name());
+        assertEquals("TOTAL",rows.getLast().getCountingMode().name());
+        var sessionExercise=new com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise(rows.getFirst(),rows.getFirst().getExerciseVariant(),60,false,0,0,null,null,null,null);
+        assertEquals("PER_SIDE",sessionExercise.getCountingMode().name());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsMixedCardioPlanAndAllDayCategories() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Cardio test","v43-cardio@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan = new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Mixed test",null,1,true,java.time.LocalDate.of(2026,12,1),null);
+        plan.setUser(user);
+        int order=1;
+        for (var type : com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            var day = new com.gabri.fitcoreapi.workout.domain.WorkoutDay(type.name(),order++,type);
+            if(type == com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED) {
+                var variant = variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+                day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,2,10,90,2));
+                var request = new com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest(1,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.WALK,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.WARM_UP,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.EASY,300,300,null,"Easy");
+                day.addCardioBlock(request.toDomain());
+                var main = new com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest(3,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                        com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE,600,900,null,"Talk test");
+                day.addCardioBlock(main.toDomain());
+            }
+            plan.addWorkoutDay(day);
+        }
+        int activitiesBefore = jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id = plan.getId();
+        templateEntityManager.clear();
+        var loaded=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutPlan.class,id);
+        assertEquals(13,loaded.getWorkoutDays().size());
+        var mixed=loaded.getWorkoutDays().stream().filter(day -> day.getDayType()==com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(1,3),mixed.getCardioBlocks().stream().map(b->b.getBlockOrder()).toList());
+        assertEquals(2,mixed.getWorkoutExercises().getFirst().getExerciseOrder());
+        var dto=com.gabri.fitcoreapi.workout.dto.WorkoutDayResponse.from(mixed);
+        assertEquals(900,dto.cardioBlocks().getLast().durationMaxSeconds());
+        org.junit.jupiter.api.Assertions.assertNull(dto.cardioBlocks().getLast().targetDistanceMeters());
+        assertEquals(activitiesBefore,jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsSessionCardioSnapshotsAndOptionalResultsWithoutEnduranceWrites() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Session cardio test","v44-cardio@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var session = new com.gabri.fitcoreapi.workout.domain.WorkoutSession(
+                java.time.LocalDate.of(2026,12,6),
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(user);
+        var prescription = new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE,600,900,
+                new java.math.BigDecimal("4000.00"));
+        var completed = session.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(3,prescription,"Main"));
+        session.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,prescription,"Pending"));
+        completed.recordResult(null,750,null,null,null,null,null);
+        int activitiesBefore = jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class);
+        templateEntityManager.persist(session);
+        templateEntityManager.flush();
+        var id = session.getId();
+        templateEntityManager.clear();
+        var loaded = templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,id);
+        assertEquals(java.util.List.of(1,3),loaded.getCardioBlocks().stream().map(b -> b.getBlockOrder()).toList());
+        var first = loaded.getCardioBlocks().getFirst();
+        var last = loaded.getCardioBlocks().getLast();
+        assertEquals("PENDING",first.getStatus().name());
+        org.junit.jupiter.api.Assertions.assertNull(first.getActualElapsedSeconds());
+        assertEquals("COMPLETED",last.getStatus().name());
+        assertEquals(750,last.getActualElapsedSeconds());
+        assertEquals(900,last.getPrescription().getDurationMaxSeconds());
+        assertEquals(new java.math.BigDecimal("4000.00"),last.getPrescription().getTargetDistanceMeters());
+        org.junit.jupiter.api.Assertions.assertNull(last.getActualDistanceMeters());
+        org.junit.jupiter.api.Assertions.assertNull(last.getActualMovingSeconds());
+        assertEquals(activitiesBefore,jdbcTemplate.queryForObject("select count(*) from endurance_activities", Integer.class));
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.endurance.service.EnduranceActivityService enduranceHistory;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void mergesCompletedSessionCardioAndManualActivitiesWithoutCopyingOrLeaking() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("History test","v46-history@test.invalid",25,null,null);
+        var other = new com.gabri.fitcoreapi.user.domain.User("Other history","v46-other@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        templateEntityManager.persist(other);
+        var date=java.time.LocalDate.of(2026,12,6);
+        var p=new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.STATIONARY_BIKE,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.MAIN,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.MODERATE,600,900,null);
+        var completed = new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        completed.setUser(user);
+        var result=completed.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,p,null));
+        result.recordResult(null,750,null,null,null,null,null);
+        completed.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(2,p,null)).skip();
+        completed.complete(java.time.Instant.now());
+        templateEntityManager.persist(completed);
+        var ongoing = new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        ongoing.setUser(user);
+        ongoing.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,p,null))
+                .recordResult(null,300,null,null,null,null,null);
+        templateEntityManager.persist(ongoing);
+        var manual=new com.gabri.fitcoreapi.endurance.dto.CreateEnduranceActivityRequest("RUN",
+                java.time.Instant.parse("2026-12-05T12:00:00Z"),1800,null,null,null,null,null,null,null,java.util.List.of());
+        enduranceHistory.createManual(user.getId(),manual);
+        enduranceHistory.createManual(other.getId(),manual);
+        templateEntityManager.flush();
+        var userId=user.getId();
+        int before=jdbcTemplate.queryForObject("select count(*) from endurance_activities",Integer.class);
+        templateEntityManager.clear();
+        var rows=enduranceHistory.history(userId);
+        assertEquals(2,rows.size());
+        var session=rows.stream().filter(a->a.source().equals("WORKOUT_SESSION")).findFirst().orElseThrow();
+        assertEquals(date,session.sessionDate());
+        assertEquals("STATIONARY_BIKE",session.modality());
+        assertEquals(750,session.elapsedSeconds());
+        org.junit.jupiter.api.Assertions.assertNull(session.startedAt());
+        org.junit.jupiter.api.Assertions.assertNull(session.distanceMeters());
+        org.junit.jupiter.api.Assertions.assertNull(session.averageSpeedKmh());
+        assertEquals(2,enduranceHistory.history(userId).size());
+        assertEquals(before,jdbcTemplate.queryForObject("select count(*) from endurance_activities",Integer.class));
+        assertEquals(1,enduranceHistory.list(userId).size());
+        org.junit.jupiter.api.Assertions.assertNull(enduranceHistory.list(userId).getFirst().getMovingSeconds());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsSavedCircuitWithMixedActivitiesAndNoExecutionRows() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Circuit test","v47-circuit@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan=new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Circuit plan",null,1,true,java.time.LocalDate.of(2026,12,6),null);
+        plan.setUser(user);
+        var day=new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Mixed circuit",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED);
+        var variant=variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var cardio=new com.gabri.fitcoreapi.workout.domain.CardioPrescription(
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality.WALK,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Phase.WARM_UP,
+                com.gabri.fitcoreapi.workout.domain.CardioPrescription.Intensity.EASY,300,300,null);
+        day.addCardioBlock(new com.gabri.fitcoreapi.workout.domain.WorkoutDayCardioBlock(1,cardio,null));
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,10,0,2));
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,12,0,3));
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,3,8,90,4));
+        day.addCircuit("Circuit A",2,3,3,30,90,"Comfortable pace");
+        plan.addWorkoutDay(day);
+        int sessions=jdbcTemplate.queryForObject("select count(*) from workout_sessions",Integer.class);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var id=day.getId();
+        templateEntityManager.clear();
+        var loaded=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutDay.class,id);
+        assertEquals(1,loaded.getCircuits().size());
+        assertEquals("Circuit A",loaded.getCircuits().getFirst().getName());
+        assertEquals(3,loaded.getCircuits().getFirst().getRounds());
+        assertEquals(270L,loaded.getCircuits().getFirst().getPlannedRestSeconds());
+        assertEquals(9L,loaded.getPlannedExerciseSets());
+        assertEquals(java.util.List.of(1,2,4),loaded.getExecutionBlocks().stream().map(b->b.order()).toList());
+        assertEquals(3,loaded.getWorkoutExercises().size());
+        assertEquals(sessions,jdbcTemplate.queryForObject("select count(*) from workout_sessions",Integer.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void persistsCircuitExecutionWithExistingRoundLogsAndRestoresProgress() {
+        var user = new com.gabri.fitcoreapi.user.domain.User("Circuit execution","v48-circuit@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var plan=new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),
+                "Circuit plan",null,1,true,java.time.LocalDate.of(2026,12,6),null);
+        plan.setUser(user);
+        var day=new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Circuit",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED);
+        var variant=variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var first=new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,8,0,1);
+        first.configureTargetExtensions(12,null,2,3);
+        day.addWorkoutExercise(first);
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,10,0,2));
+        day.addCircuit("A",1,2,3,30,90,"Control");
+        plan.addWorkoutDay(day);
+        templateEntityManager.persist(plan);
+        templateEntityManager.flush();
+        var session=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(java.time.LocalDate.of(2026,12,6),
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(user);
+        session.setWorkoutDay(day);
+        var circuit=session.addCircuit(day.getCircuits().getFirst());
+        var firstLog=circuit.sequence().getFirst().log();
+        firstLog.update(1,new java.math.BigDecimal("20.00"),10,2,null,true,null);
+        firstLog.getWorkoutSessionExercise().synchronizeSetSummary();
+        templateEntityManager.persist(session);
+        templateEntityManager.flush();
+        var id=session.getId();
+        var circuitId=circuit.getId();
+        templateEntityManager.clear();
+        var loaded=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,id);
+        var restored=loaded.getCircuits().getFirst();
+        assertEquals(circuitId,restored.getId());
+        assertEquals("A",restored.getName());
+        assertEquals(6L,restored.progress().total());
+        assertEquals(1L,restored.progress().performed());
+        assertEquals(1,restored.progress().next().round());
+        assertEquals(2,restored.progress().next().station());
+        assertEquals(90,restored.progress().next().restAfterSeconds());
+        assertEquals(12,restored.getStations().getFirst().getPlannedRepsMax());
+        assertEquals(3,restored.getStations().getFirst().getPlannedSets());
+        assertEquals(2,loaded.getSessionExercises().size());
+        assertEquals(6,jdbcTemplate.queryForObject("""
+                select count(*) from exercise_set_logs l
+                join workout_session_exercises e on e.id=l.workout_session_exercise_id
+                where e.workout_session_id=?
+                """,Integer.class,id));
+        org.junit.jupiter.api.Assertions.assertNull(restored.progress().next().log().getReps());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,()->loaded.complete(java.time.Instant.now()));
+        var skipped=restored.progress().next().log();
+        skipped.skipCircuitStation(java.time.Instant.now());
+        skipped.getWorkoutSessionExercise().synchronizeSetSummary();
+        templateEntityManager.flush();
+        templateEntityManager.clear();
+        var after=templateEntityManager.find(com.gabri.fitcoreapi.workout.domain.WorkoutSession.class,id).getCircuits().getFirst();
+        assertEquals(1L,after.progress().performed());
+        assertEquals(1L,after.progress().skipped());
+        assertEquals(2,after.progress().next().round());
+        assertEquals(1,after.progress().next().station());
+        assertEquals(0,after.getStations().getLast().getPerformedSets());
+        org.junit.jupiter.api.Assertions.assertNotNull(after.sequence().get(1).log().getCircuitResolvedAt());
+        org.junit.jupiter.api.Assertions.assertNull(after.sequence().get(1).log().getReps());
+        assertEquals(6,jdbcTemplate.queryForObject("""
+                select count(*) from exercise_set_logs l
+                join workout_session_exercises e on e.id=l.workout_session_exercise_id
+                where e.workout_session_id=?
+                """,Integer.class,id));
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.progress.service.TrainingStatisticsService trainingStatistics;
+    @Autowired
+    com.gabri.fitcoreapi.progress.service.ExerciseProgressService exerciseProgress;
+    @Autowired
+    com.gabri.fitcoreapi.workout.repository.WorkoutSessionExerciseRepository sessionExerciseHistory;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void countsCircuitWorkExactlyOnceAndIgnoresOmittedAndUnfinishedSessions() {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Circuit statistics","circuit-stats@test.invalid",25,null,null);
+        templateEntityManager.persist(user);
+        var date=java.time.LocalDate.of(2026,12,6);
+        var plan=new com.gabri.fitcoreapi.workout.domain.WorkoutPlan(java.util.UUID.randomUUID(),"Circuit statistics",null,1,true,date,null);
+        plan.setUser(user);
+        var day=new com.gabri.fitcoreapi.workout.domain.WorkoutDay("Circuit",1,
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.MIXED);
+        var variant=variantRepository.findByCodeAndActiveTrue("chestPressMachinePronatedMediumGrip").orElseThrow();
+        var plank=variantRepository.findByCodeAndActiveTrue("sidePlankBodyweightKneeBent").orElseThrow();
+        day.addWorkoutExercise(new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(variant,1,10,0,1));
+        var timed=new com.gabri.fitcoreapi.workout.domain.WorkoutExercise(plank,1,null,0,2,20,null);
+        timed.configureCountingMode(com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.PER_SIDE);
+        day.addWorkoutExercise(timed);
+        day.addCircuit("A",1,2,3,30,90,null);
+        plan.addWorkoutDay(day);templateEntityManager.persist(plan);templateEntityManager.flush();
+        var session=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,30,null,null);
+        session.setUser(user);session.setWorkoutDay(day);
+        var c=session.addCircuit(day.getCircuits().getFirst());
+        var first=c.sequence().get(0).log();
+        first.update(1,new java.math.BigDecimal("20.00"),10,2,null,true,null);
+        first.markCircuitResult(java.time.Instant.now());
+        var second=c.sequence().get(1).log();
+        second.update(1,null,null,null,null,true,null);
+        second.updateMetrics(25,null,null,null,"BODYWEIGHT");
+        second.markCircuitResult(java.time.Instant.now());
+        assertEquals(50L,second.totalWorkSeconds());
+        assertEquals(0,second.estimatedOneRepMax().signum());
+        c.sequence().stream().filter(step->!step.log().isCircuitResolved()).forEach(step->step.log().skipCircuitStation(java.time.Instant.now()));
+        c.getStations().forEach(com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise::synchronizeSetSummary);
+        templateEntityManager.persist(session);templateEntityManager.flush();
+        var userId=user.getId();
+        assertEquals(0L,trainingStatistics.getStatistics(userId,date,date).current().completedSets());
+        session.complete(java.time.Instant.now());templateEntityManager.flush();
+        // A later completed, fully omitted circuit must not hide the earlier actual performance.
+        var skippedSession=new com.gabri.fitcoreapi.workout.domain.WorkoutSession(date.plusDays(1),
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionCategory.STRENGTH,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionIntensity.MODERATE,1,null,null);
+        skippedSession.setUser(user);skippedSession.setWorkoutDay(day);
+        var skipped=skippedSession.addCircuit(day.getCircuits().getFirst());
+        skipped.sequence().forEach(step->step.log().skipCircuitStation(java.time.Instant.now()));
+        skipped.getStations().forEach(com.gabri.fitcoreapi.workout.domain.WorkoutSessionExercise::synchronizeSetSummary);
+        skippedSession.complete(java.time.Instant.now());templateEntityManager.persist(skippedSession);
+        templateEntityManager.flush();
+        var sessionId=session.getId();
+        var skippedId=skippedSession.getId();
+        var variantId=variant.getId();
+        templateEntityManager.clear();
+        var stats=trainingStatistics.getStatistics(userId,date,date.plusDays(1)).current();
+        assertEquals(2L,stats.workouts());
+        assertEquals(2L,stats.completedSets());
+        assertEquals(new java.math.BigDecimal("200.00"),stats.totalVolume());
+        assertEquals(new java.math.BigDecimal("26.67"),stats.bestEstimatedOneRepMax());
+        assertEquals(2L,stats.circuits().circuits());
+        assertEquals(12L,stats.circuits().plannedStations());
+        assertEquals(2L,stats.circuits().performedStations());
+        assertEquals(10L,stats.circuits().skippedStations());
+        assertEquals(0L,stats.circuits().pendingStations());
+        assertEquals(0L,stats.circuits().fullyPerformedCircuits());
+        assertEquals(new java.math.BigDecimal("16.67"),stats.circuits().performedPercent());
+        var history=exerciseProgress.byVariant(userId,"chestPressMachinePronatedMediumGrip");
+        assertEquals(1L,history.completedSets());
+        assertEquals(new java.math.BigDecimal("200.00"),history.totalVolume());
+        var timedHistory=exerciseProgress.byVariant(userId,"sidePlankBodyweightKneeBent");
+        assertEquals(1L,timedHistory.timedSets());
+        assertEquals(25,timedHistory.maximumDurationSeconds());
+        assertEquals(0,timedHistory.totalVolume().signum());
+        assertEquals(com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.PER_SIDE,timedHistory.history().getFirst().countingMode());
+        var previous=sessionExerciseHistory.findFirstByWorkoutSessionUserIdAndExerciseVariantIdAndCountingModeAndWorkoutSessionStatusAndWorkoutSessionIdNotAndWorkoutSessionSessionDateLessThanEqualAndSetLogsCompletedTrueOrderByWorkoutSessionSessionDateDescWorkoutSessionCompletedAtDescIdDesc(
+                userId,variantId,com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode.TOTAL,
+                com.gabri.fitcoreapi.workout.domain.WorkoutSessionStatus.COMPLETED,-1L,date.plusDays(2)).orElseThrow();
+        assertEquals(sessionId,previous.getWorkoutSession().getId());
+        org.junit.jupiter.api.Assertions.assertNotEquals(skippedId,previous.getWorkoutSession().getId());
+    }
+
+    @Autowired
+    com.gabri.fitcoreapi.workout.service.TemplateEquipmentResolver equipmentResolver;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void resolvesSecondVersionWithExplicitEquipmentAndPreservesOriginalDefinitions() {
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        long options=0;
+        var distinct=new java.util.HashSet<String>();
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            String key="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            var v1=templateRepository.findByCodeAndVersion(key,1).orElseThrow();
+            var v2=templateRepository.findByCodeAndVersion(key,2).orElseThrow();
+            assertEquals(v1.getPlannedPrimarySets(),v2.getPlannedPrimarySets(),key);
+            assertEquals(v1.getOrderedSteps().size(),v2.getOrderedSteps().size(),key);
+            assertEquals(v1.getCircuits().size(),v2.getCircuits().size(),key);
+            assertEquals(v1.getCardioBlocks().size(),v2.getCardioBlocks().size(),key);
+            for(var original:v1.getExercises()) {
+                var copy=v2.getExercises().stream().filter(e->e.getExerciseOrder()==original.getExerciseOrder()
+                        &&e.getOptionOrder()==original.getOptionOrder()).findFirst().orElseThrow();
+                assertEquals(original.getVariant().getCode(),copy.getVariant().getCode());
+                assertEquals(original.getPrescription().getTargetMin(),copy.getPrescription().getTargetMin());
+                assertEquals(original.getPrescription().getTargetMax(),copy.getPrescription().getTargetMax());
+                assertEquals(original.getPrescription().getSets(),copy.getPrescription().getSets());
+                assertEquals(original.getPrescription().getCountingMode(),copy.getPrescription().getCountingMode());
+                assertEquals(original.getPrescription().getRestSeconds(),copy.getPrescription().getRestSeconds());
+            }
+            options+=v2.getExercises().size();
+            v2.getExercises().forEach(e->distinct.add(e.getVariant().getCode()));
+            var result=equipmentResolver.resolve(key,2,all);
+            org.junit.jupiter.api.Assertions.assertTrue(result.fullyAvailable(),key);
+            for(var step:result.steps()) {
+                if(step.cardio()==null) {
+                    assertEquals(1,step.selected().optionOrder());
+                    org.junit.jupiter.api.Assertions.assertTrue(step.options().stream().allMatch(o->
+                        o.status()==com.gabri.fitcoreapi.workout.service.TemplateEquipmentResolver.Status.AVAILABLE),key);
+                }
+            }
+        }
+        assertEquals(101L,options);
+        assertEquals(45,distinct.size());
+        var home=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.DUMBBELLS,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var full=equipmentResolver.resolve("fitcore-beginner-full-body",2,home);
+        org.junit.jupiter.api.Assertions.assertFalse(full.fullyAvailable());
+        assertEquals("airSquatBodyweight",full.steps().get(0).selected().variantCode());
+        assertEquals("pushUpKneesBodyweight",full.steps().get(1).selected().variantCode());
+        assertEquals(java.util.List.of(3,4,5),full.blockedOrders());
+        home.add(com.gabri.fitcoreapi.workout.domain.TemplateCapability.INCLINE_BENCH);
+        var withBench=equipmentResolver.resolve("fitcore-beginner-full-body",2,home);
+        assertEquals("oneArmDumbbellRowChestSupportedIncline",withBench.steps().get(4).selected().variantCode());
+        assertEquals("PER_SIDE",withBench.steps().get(4).selected().dose().countingMode());
+        assertEquals(java.util.List.of(3,4),withBench.blockedOrders());
+        var body=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.FLOOR_SPACE,
+                com.gabri.fitcoreapi.workout.domain.TemplateCapability.STANDING_SPACE);
+        var conditioning=equipmentResolver.resolve("fitcore-beginner-conditioning",2,body);
+        org.junit.jupiter.api.Assertions.assertTrue(conditioning.fullyAvailable());
+        assertEquals(2,conditioning.circuits().getFirst().rounds());
+        assertEquals(java.util.List.of(4),equipmentResolver.resolve("fitcore-beginner-mobility",2,body).blockedOrders());
+        var walk=java.util.EnumSet.of(com.gabri.fitcoreapi.workout.domain.TemplateCapability.SAFE_WALKING_SURFACE);
+        org.junit.jupiter.api.Assertions.assertTrue(equipmentResolver.resolve("fitcore-beginner-cardio",2,walk).fullyAvailable());
+        var mixed=equipmentResolver.resolve("fitcore-beginner-mixed",2,walk);
+        org.junit.jupiter.api.Assertions.assertTrue(mixed.blockedOrders().containsAll(java.util.List.of(5,6)));
+        org.junit.jupiter.api.Assertions.assertTrue(equipmentResolver.resolve("fitcore-beginner-rest",2,java.util.Set.of()).fullyAvailable());
+        org.junit.jupiter.api.Assertions.assertFalse(equipmentResolver.resolve("fitcore-beginner-cardio",2,java.util.Set.of()).fullyAvailable());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void loadsAllThirteenSeededBeginnerTemplatesWithExactAuditedOptions() throws Exception {
+        var resource = new org.springframework.core.io.ClassPathResource("fitcore/beginner-template-catalog-audit.psv");
+        java.util.List<String> expectedOptions;
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            expectedOptions=reader.lines().skip(1).sorted().toList();
+        }
+        var actualOptions=new java.util.ArrayList<String>();
+        var expectedSets=java.util.Map.ofEntries(
+                java.util.Map.entry("PUSH",10L),java.util.Map.entry("PULL",8L),java.util.Map.entry("LEGS",10L),
+                java.util.Map.entry("UPPER",12L),java.util.Map.entry("LOWER",10L),java.util.Map.entry("FULL_BODY",12L),
+                java.util.Map.entry("ARMS",8L),java.util.Map.entry("CORE",8L),java.util.Map.entry("CONDITIONING",8L),
+                java.util.Map.entry("MOBILITY",4L),java.util.Map.entry("MIXED",6L),
+                java.util.Map.entry("REST",0L),java.util.Map.entry("CARDIO",0L));
+        var templates=new java.util.HashMap<String,com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate>();
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values()) {
+            String key="fitcore-beginner-"+type.name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+            var template=templateRepository.findByCodeAndVersion(key,1).orElseThrow();
+            templates.put(type.name(),template);
+            assertEquals(type,template.getDayType());
+            assertEquals("BEGINNER",template.getExperienceLevel().name());
+            assertEquals(expectedSets.get(type.name()).longValue(),template.getPlannedPrimarySets());
+            var steps=template.getOrderedSteps();
+            assertEquals(java.util.stream.IntStream.rangeClosed(1,steps.size()).boxed().toList(),
+                    steps.stream().map(s->s.order()).toList());
+            for(var e:template.getExercises()){
+                var d=e.getPrescription();
+                actualOptions.add(String.join("|",type.name(),Integer.toString(e.getExerciseOrder()),
+                        Integer.toString(e.getOptionOrder()),e.getVariant().getCode(),d.getUnit().name(),d.getCountingMode().name()));
+                org.junit.jupiter.api.Assertions.assertTrue(!e.getRequirementNotes().isBlank());
+                int expectedDose=type.name().equals("MOBILITY")||type.name().equals("CONDITIONING")?1:2;
+                assertEquals(expectedDose,d.getSets());
+                if(d.getUnit().name().equals("SECONDS")||type.name().equals("MOBILITY")||type.name().equals("CONDITIONING")){
+                    org.junit.jupiter.api.Assertions.assertNull(d.getTargetRirMin());
+                    org.junit.jupiter.api.Assertions.assertNull(d.getTargetRirMax());
+                }else{
+                    assertEquals(3,d.getTargetRirMin());assertEquals(4,d.getTargetRirMax());
+                }
+            }
+            assertEquals(type.name().equals("CONDITIONING")?1:0,template.getCircuits().size());
+            assertEquals(type.name().equals("CARDIO")||type.name().equals("MIXED")?3:0,template.getCardioBlocks().size());
+            for(var block:template.getCardioBlocks()){
+                org.junit.jupiter.api.Assertions.assertNull(block.getPrescription().getTargetDistanceMeters());
+                org.junit.jupiter.api.Assertions.assertNotEquals("VIGOROUS",block.getPrescription().getIntensity().name());
+            }
+        }
+        assertEquals(13,templates.size());
+        assertEquals(expectedOptions,actualOptions.stream().sorted().toList());
+        assertEquals(0,templates.get("REST").getOrderedSteps().size());
+        var core=templates.get("CORE").getPrimaryExercises();
+        assertEquals(15,core.get(2).getPrescription().getTargetMin());
+        assertEquals(25,core.get(2).getPrescription().getTargetMax());
+        assertEquals(20,core.get(3).getPrescription().getTargetMax());
+        var lower=templates.get("LOWER").getOrderedSteps().get(3).options();
+        assertEquals(6,lower.getFirst().getPrescription().getTargetMin());
+        assertEquals(8,lower.getFirst().getPrescription().getTargetMax());
+        assertEquals(8,lower.getLast().getPrescription().getTargetMin());
+        assertEquals(12,lower.getLast().getPrescription().getTargetMax());
+        var mobility=templates.get("MOBILITY").getPrimaryExercises().getFirst();
+        assertEquals(12,mobility.getPrescription().getTargetMin());
+        assertEquals(20,mobility.getPrescription().getTargetMax());
+        org.junit.jupiter.api.Assertions.assertTrue(mobility.getRationale().contains("cada dirección"));
+        var conditioning=templates.get("CONDITIONING");
+        assertEquals(1,conditioning.getExecutionBlocks().size());
+        var circuit=conditioning.getCircuits().getFirst();
+        assertEquals(2,circuit.getRounds());
+        assertEquals(480L,circuit.getPlannedRestSeconds());
+        assertEquals(java.util.List.of(8,5,10,10),conditioning.getPrimaryExercises().stream()
+                .map(e->e.getPrescription().getTargetMin()).toList());
+        assertEquals(java.util.List.of(10,8,12,15),conditioning.getPrimaryExercises().stream()
+                .map(e->e.getPrescription().getTargetMax()).toList());
+        org.junit.jupiter.api.Assertions.assertTrue(conditioning.getExercises().stream()
+                .allMatch(e->e.getPrescription().getRestSeconds()==0));
+        var cardio=templates.get("CARDIO").getCardioBlocks();
+        assertEquals(java.util.List.of(300,600,300),cardio.stream().map(b->b.getPrescription().getDurationMinSeconds()).toList());
+        assertEquals(java.util.List.of(300,1200,300),cardio.stream().map(b->b.getPrescription().getDurationMaxSeconds()).toList());
+        assertEquals(java.util.List.of("WARM_UP","MAIN","COOL_DOWN"),cardio.stream().map(b->b.getPrescription().getPhase().name()).toList());
+        var mixed=templates.get("MIXED");
+        assertEquals(java.util.List.of(1,5,6),mixed.getCardioBlocks().stream().map(b->b.getBlockOrder()).toList());
+        assertEquals(java.util.List.of("WALK","STATIONARY_BIKE","STATIONARY_BIKE"),
+                mixed.getCardioBlocks().stream().map(b->b.getPrescription().getModality().name()).toList());
+        assertEquals(java.util.List.of(300,900,300),mixed.getCardioBlocks().stream().map(b->b.getPrescription().getDurationMaxSeconds()).toList());
+        assertEquals(java.util.List.of(150,150,120),mixed.getPrimaryExercises().stream()
+                .map(e->e.getPrescription().getRestSeconds()).toList());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    void auditsEveryBeginnerTemplateCatalogReferenceAgainstMigratedDatabase() throws Exception {
+        var resource = new org.springframework.core.io.ClassPathResource("fitcore/beginner-template-catalog-audit.psv");
+        var lines = new java.io.BufferedReader(new java.io.InputStreamReader(
+                resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+        java.util.List<String> records;
+        try (lines) { records = lines.lines().skip(1).toList(); }
+        var codes = new java.util.HashSet<String>();
+        var primaryCounts = new java.util.EnumMap<com.gabri.fitcoreapi.workout.domain.WorkoutDayType,Long>(
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayType.class);
+        var errors = new java.util.ArrayList<String>();
+        var slots = new java.util.HashMap<String,java.util.List<Integer>>();
+        for (String line : records) {
+            var row = line.split("\\|", -1);
+            var type = com.gabri.fitcoreapi.workout.domain.WorkoutDayType.valueOf(row[0]);
+            int step = Integer.parseInt(row[1]), option = Integer.parseInt(row[2]);
+            codes.add(row[3]);
+            slots.computeIfAbsent(row[0]+":"+step, ignored -> new java.util.ArrayList<>()).add(option);
+            if(option==1) primaryCounts.merge(type,1L,Long::sum);
+            var variant = variantRepository.findByCodeAndActiveTrue(row[3]).orElse(null);
+            if(variant==null){errors.add(line+": missing or inactive variant");continue;}
+            if(!variant.getExercise().isActive())errors.add(line+": inactive exercise");
+            if(variant.isRequiresCaution())errors.add(line+": requires caution");
+            if(!row[4].equals(variant.getExercise().getDefaultUnit()))errors.add(line+": unit mismatch");
+            if(row[5].equals("PER_SIDE") && !java.util.Set.of("UNILATERAL","ALTERNATING","ISO_LATERAL")
+                    .contains(variant.getLaterality().name())) errors.add(line+": incompatible laterality");
+            if(type.name().equals("MOBILITY") !=
+                    (variant.getExercise().getExerciseCategory()==com.gabri.fitcoreapi.exercise.domain.ExerciseCategory.MOBILITY))
+                errors.add(line+": mobility category mismatch");
+        }
+        for(var entry:slots.entrySet()){
+            var orders=entry.getValue().stream().sorted().toList();
+            if(!orders.equals(java.util.stream.IntStream.rangeClosed(1,orders.size()).boxed().toList()))
+                errors.add(entry.getKey()+": noncontiguous option order");
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(errors.isEmpty(),String.join("\n",errors));
+        assertEquals(40,codes.size());
+        assertEquals(74,records.size());
+        assertEquals(50,slots.size());
+        var expected=java.util.Map.ofEntries(
+                java.util.Map.entry("PUSH",5L),java.util.Map.entry("PULL",4L),java.util.Map.entry("LEGS",5L),
+                java.util.Map.entry("UPPER",6L),java.util.Map.entry("LOWER",5L),java.util.Map.entry("FULL_BODY",6L),
+                java.util.Map.entry("ARMS",4L),java.util.Map.entry("CORE",4L),java.util.Map.entry("CONDITIONING",4L),
+                java.util.Map.entry("MOBILITY",4L),java.util.Map.entry("MIXED",3L),
+                java.util.Map.entry("REST",0L),java.util.Map.entry("CARDIO",0L));
+        assertEquals(expected.size(),com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values().length);
+        for(var type:com.gabri.fitcoreapi.workout.domain.WorkoutDayType.values())
+            assertEquals(expected.get(type.name()),primaryCounts.getOrDefault(type,0L),type.name());
+        assertEquals("WALL",variantRepository.findByCodeAndActiveTrue("ankleDorsiflexionMobilityBodyweightWall")
+                .orElseThrow().getRequiredFacility().name());
+        org.junit.jupiter.api.Assertions.assertTrue(variantRepository.findByCodeAndActiveTrue("romanianDeadliftDumbbellStanding")
+                .orElseThrow().isRequiresCaution());
+        assertEquals("WALL",variantRepository.findByCodeAndActiveTrue("wallSlideBodyweight")
+                .orElseThrow().getRequiredFacility().name());
+    }
+
+    @Test
+    void seedsFourBasicMobilityVariantsWithoutInventingStrengthActivation() {
+        assertEquals(4, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.exercise_category='MOBILITY' AND v.active AND e.active AND v.is_default
+                  AND e.default_unit='REPETITIONS' AND e.calories_estimation_type='NONE'
+                  AND v.equipment='BODYWEIGHT' AND v.primary_focus='MOBILITY_CONTROL'
+                  AND NOT v.allows_added_weight AND NOT v.requires_caution
+                """, Integer.class));
+        assertEquals("WALL", jdbcTemplate.queryForObject("SELECT required_facility FROM exercise_variants WHERE code='ankleDorsiflexionMobilityBodyweightWall'", String.class));
+        assertEquals(3, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.exercise_category='MOBILITY' AND v.laterality IN ('UNILATERAL','ALTERNATING')
+                """, Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM exercise_muscle_activations a JOIN exercise_variants v ON v.id=a.exercise_variant_id
+                JOIN exercises e ON e.id=v.exercise_id WHERE e.exercise_category='MOBILITY'
+                """, Integer.class));
+    }
+
+    @Test
+    void seedsChestVariantsAndKeepsStableDefaults() {
+        Integer chestCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'CHEST'
+                """, Integer.class);
+        assertEquals(32, chestCount);
+
+        Integer lowInclines = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants
+                WHERE bench_angle = 'LOW_INCLINE' AND code IN (
+                  'benchPressBarbellLowInclineMediumGrip',
+                  'benchPressDumbbellLowInclineNeutralGrip',
+                  'benchPressSmithLowInclineMediumGrip'
+                )
+                """, Integer.class);
+        assertEquals(3, lowInclines);
+
+        Integer newVariantsWithoutActivation = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                WHERE v.code IN (
+                  'benchPressBarbellInclineMediumGrip',
+                  'benchPressDumbbellInclineNeutralGrip',
+                  'benchPressDumbbellInclinePronatedGrip',
+                  'benchPressSmithFlatMediumGrip',
+                  'benchPressSmithInclineMediumGrip',
+                  'benchPressBarbellDeclineMediumGrip',
+                  'benchPressDumbbellDeclineNeutralGrip',
+                  'benchPressDumbbellFlatPronatedGrip',
+                  'benchPressBarbellLowInclineMediumGrip',
+                  'benchPressDumbbellLowInclineNeutralGrip',
+                  'benchPressSmithLowInclineMediumGrip',
+                  'chestFlyDumbbellFlat', 'chestFlyDumbbellIncline',
+                  'chestFlyCableLowToHigh', 'chestFlyCableHighToLow',
+                  'chestFlyCableSeated',
+                  'chestPressMachineInclinePronatedMediumGrip',
+                  'chestPressMachineDeclinePronatedMediumGrip',
+                  'chestPressMachinePlateLoadedFlatNeutralGrip'
+                ) AND NOT EXISTS (
+                  SELECT 1 FROM exercise_muscle_activations a
+                  WHERE a.exercise_variant_id = v.id AND a.role = 'PRIMARY'
+                )
+                """, Integer.class);
+        assertEquals(0, newVariantsWithoutActivation);
+
+        Integer missingDefault = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM exercises e
+                WHERE EXISTS (
+                  SELECT 1 FROM exercise_variants v
+                  WHERE v.exercise_id = e.id AND v.active = true
+                ) AND NOT EXISTS (
+                  SELECT 1 FROM exercise_variants v
+                  WHERE v.exercise_id = e.id AND v.active = true AND v.is_default = true
+                )
+                """, Integer.class);
+        assertEquals(0, missingDefault);
+
+        Integer chestDefaults = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'CHEST' AND v.active AND v.is_default
+                """, Integer.class);
+        assertEquals(5, chestDefaults);
+
+        Boolean benchDefault = jdbcTemplate.queryForObject("""
+                SELECT is_default FROM exercise_variants
+                WHERE code = 'benchPressBarbellFlatMediumGrip'
+                """, Boolean.class);
+        assertEquals(Boolean.TRUE, benchDefault);
+    }
+
+    @Test
+    void seedsBackVariantsWithQualitativeActivationsAndStableDefaults() {
+        Integer backVariants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'BACK'
+                """, Integer.class);
+        assertEquals(40, backVariants);
+
+        // V15 ya utilizaba mapping_version=5 para dominadas. Contar solo los
+        // codigos introducidos por V21 evita mezclar historiales de mapeo.
+        Integer v21Variants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(DISTINCT v.id)
+                FROM exercise_variants v
+                JOIN exercise_muscle_activations a ON a.exercise_variant_id = v.id
+                WHERE a.mapping_version = 5 AND v.code IN (
+                    'latPulldownSingleArmKneelingNeutralGrip',
+                    'seatedCableRowPronatedWideGrip',
+                    'seatedCableRowSupinatedMediumGrip',
+                    'seatedCableRowSingleArmNeutralGrip',
+                    'machineRowSelectorisedNeutralMediumGrip',
+                    'machineRowUnilateralNeutralGrip',
+                    'barbellRowPronatedWideGripToUpperChest',
+                    'barbellRowPronatedMediumGripToHip',
+                    'oneArmDumbbellRowFreeNeutralGrip',
+                    'oneArmDumbbellRowChestSupportedIncline',
+                    'straightArmPulldownCableSingleArm',
+                    'shrugDumbbellStanding',
+                    'shrugMachineStanding'
+                )
+                """, Integer.class);
+        assertEquals(13, v21Variants);
+
+        Integer v21Activations = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations a
+                JOIN exercise_variants v ON v.id = a.exercise_variant_id
+                WHERE a.mapping_version = 5 AND v.code IN (
+                    'latPulldownSingleArmKneelingNeutralGrip',
+                    'seatedCableRowPronatedWideGrip',
+                    'seatedCableRowSupinatedMediumGrip',
+                    'seatedCableRowSingleArmNeutralGrip',
+                    'machineRowSelectorisedNeutralMediumGrip',
+                    'machineRowUnilateralNeutralGrip',
+                    'barbellRowPronatedWideGripToUpperChest',
+                    'barbellRowPronatedMediumGripToHip',
+                    'oneArmDumbbellRowFreeNeutralGrip',
+                    'oneArmDumbbellRowChestSupportedIncline',
+                    'straightArmPulldownCableSingleArm',
+                    'shrugDumbbellStanding',
+                    'shrugMachineStanding'
+                )
+                """, Integer.class);
+        assertEquals(69, v21Activations);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                WHERE EXISTS (
+                    SELECT 1 FROM exercise_muscle_activations a
+                    WHERE a.exercise_variant_id = v.id AND a.mapping_version = 5
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM exercise_muscle_activations a
+                    WHERE a.exercise_variant_id = v.id AND a.role = 'PRIMARY'
+                )
+                """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        Integer backDefaults = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'BACK' AND v.active AND v.is_default
+                """, Integer.class);
+        assertEquals(8, backDefaults);
+
+        Integer pullUps = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.code = 'pullUp'
+                """, Integer.class);
+        assertEquals(9, pullUps);
+
+        Boolean preferredRow = jdbcTemplate.queryForObject("""
+                SELECT is_default FROM exercise_variants
+                WHERE code = 'seatedCableRowNeutralGrip'
+                """, Boolean.class);
+        assertEquals(Boolean.TRUE, preferredRow);
+
+        Boolean preferredPulldown = jdbcTemplate.queryForObject("""
+                SELECT is_default FROM exercise_variants
+                WHERE code = 'latPulldownPronatedMediumGripToChest'
+                """, Boolean.class);
+        assertEquals(Boolean.TRUE, preferredPulldown);
+    }
+
+
+    @Test
+    void seedsShoulderVariantsAndAuditsPreviousMuscleGroups() {
+        Integer newShoulderVariants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants
+                WHERE code IN ('overheadPressDumbbellStanding', 'overheadPressDumbbellSeated', 'overheadPressSmithSeated', 'overheadPressMachineSeated', 'lateralRaiseCableUnilateralStanding', 'lateralRaiseMachineSeated', 'lateralRaiseDumbbellSeated', 'frontRaiseCableStanding', 'frontRaisePlateStanding', 'rearDeltFlyDumbbellBentOver', 'rearDeltFlyCableStanding', 'rearDeltFlyDumbbellChestSupportedIncline', 'facePullBandStanding')
+                """, Integer.class);
+        assertEquals(13, newShoulderVariants);
+
+        Integer shoulderCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'SHOULDERS' AND v.active AND e.exercise_category <> 'MOBILITY'
+                """, Integer.class);
+        assertEquals(18, shoulderCount);
+
+        Integer mappings = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations a
+                JOIN exercise_variants v ON v.id = a.exercise_variant_id
+                WHERE v.code IN ('overheadPressDumbbellStanding', 'overheadPressDumbbellSeated', 'overheadPressSmithSeated', 'overheadPressMachineSeated', 'lateralRaiseCableUnilateralStanding', 'lateralRaiseMachineSeated', 'lateralRaiseDumbbellSeated', 'frontRaiseCableStanding', 'frontRaisePlateStanding', 'rearDeltFlyDumbbellBentOver', 'rearDeltFlyCableStanding', 'rearDeltFlyDumbbellChestSupportedIncline', 'facePullBandStanding') AND a.mapping_version = 6
+                """, Integer.class);
+        assertEquals(63, mappings);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                WHERE v.code IN ('overheadPressDumbbellStanding', 'overheadPressDumbbellSeated', 'overheadPressSmithSeated', 'overheadPressMachineSeated', 'lateralRaiseCableUnilateralStanding', 'lateralRaiseMachineSeated', 'lateralRaiseDumbbellSeated', 'frontRaiseCableStanding', 'frontRaisePlateStanding', 'rearDeltFlyDumbbellBentOver', 'rearDeltFlyCableStanding', 'rearDeltFlyDumbbellChestSupportedIncline', 'facePullBandStanding') AND NOT EXISTS (
+                    SELECT 1 FROM exercise_muscle_activations a
+                    WHERE a.exercise_variant_id = v.id AND a.role = 'PRIMARY'
+                )
+                """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        String uprightDipAngle = jdbcTemplate.queryForObject("""
+                SELECT bench_angle FROM exercise_variants
+                WHERE code = 'dipBodyweightUpright'
+                """, String.class);
+        assertEquals("NOT_APPLICABLE", uprightDipAngle);
+
+        Integer existingCounts = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group IN ('CHEST','BACK') AND v.active
+                """, Integer.class);
+        assertEquals(72, existingCounts);
+
+        Integer shoulderDefaults = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'SHOULDERS' AND v.active AND e.exercise_category <> 'MOBILITY' AND v.is_default
+                """, Integer.class);
+        assertEquals(5, shoulderDefaults);
+    }
+
+
+    @Test
+    void seedsBicepsAndTricepsVariantsWithValidMuscleMappings() {
+        Integer newVariants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants
+                WHERE code IN ('bicepsCurlBarbellStanding', 'bicepsCurlEzBarStanding', 'bicepsCurlDumbbellInclineSeated', 'bicepsCurlDumbbellPreacherSeated', 'bicepsCurlCableStanding', 'bicepsCurlDumbbellConcentrationSeated', 'hammerCurlCableRopeStanding', 'hammerCurlDumbbellSeated', 'reverseCurlBarbellStanding', 'reverseCurlCableStanding', 'tricepsPushdownCableStraightBar', 'tricepsPushdownCableVBar', 'tricepsPushdownCableSingleArm', 'overheadTricepsExtensionDumbbellSeated', 'overheadTricepsExtensionEzBarSeated', 'overheadTricepsExtensionCableSingleArm', 'lyingTricepsExtensionDumbbellFlat', 'lyingTricepsExtensionEzBarIncline')
+                """, Integer.class);
+        assertEquals(18, newVariants);
+
+        Integer mapped = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations a
+                JOIN exercise_variants v ON v.id = a.exercise_variant_id
+                WHERE a.mapping_version = 7 AND v.code IN ('bicepsCurlBarbellStanding', 'bicepsCurlEzBarStanding', 'bicepsCurlDumbbellInclineSeated', 'bicepsCurlDumbbellPreacherSeated', 'bicepsCurlCableStanding', 'bicepsCurlDumbbellConcentrationSeated', 'hammerCurlCableRopeStanding', 'hammerCurlDumbbellSeated', 'reverseCurlBarbellStanding', 'reverseCurlCableStanding', 'tricepsPushdownCableStraightBar', 'tricepsPushdownCableVBar', 'tricepsPushdownCableSingleArm', 'overheadTricepsExtensionDumbbellSeated', 'overheadTricepsExtensionEzBarSeated', 'overheadTricepsExtensionCableSingleArm', 'lyingTricepsExtensionDumbbellFlat', 'lyingTricepsExtensionEzBarIncline')
+                """, Integer.class);
+        assertEquals(77, mapped);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v WHERE v.code IN ('bicepsCurlBarbellStanding', 'bicepsCurlEzBarStanding', 'bicepsCurlDumbbellInclineSeated', 'bicepsCurlDumbbellPreacherSeated', 'bicepsCurlCableStanding', 'bicepsCurlDumbbellConcentrationSeated', 'hammerCurlCableRopeStanding', 'hammerCurlDumbbellSeated', 'reverseCurlBarbellStanding', 'reverseCurlCableStanding', 'tricepsPushdownCableStraightBar', 'tricepsPushdownCableVBar', 'tricepsPushdownCableSingleArm', 'overheadTricepsExtensionDumbbellSeated', 'overheadTricepsExtensionEzBarSeated', 'overheadTricepsExtensionCableSingleArm', 'lyingTricepsExtensionDumbbellFlat', 'lyingTricepsExtensionEzBarIncline')
+                AND NOT EXISTS (SELECT 1 FROM exercise_muscle_activations a
+                    WHERE a.exercise_variant_id = v.id AND a.role = 'PRIMARY')
+                """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        Integer biceps = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'BICEPS' AND v.active
+                """, Integer.class);
+        Integer triceps = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group = 'TRICEPS' AND v.active
+                """, Integer.class);
+        assertEquals(13, biceps);
+        assertEquals(11, triceps);
+
+        Integer armDefaults = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id = v.exercise_id
+                WHERE e.main_muscle_group IN ('BICEPS','TRICEPS') AND v.active AND v.is_default
+                """, Integer.class);
+        assertEquals(6, armDefaults);
+
+        String preacherSupport = jdbcTemplate.queryForObject("""
+                SELECT support_type FROM exercise_variants
+                WHERE code = 'bicepsCurlDumbbellPreacherSeated'
+                """, String.class);
+        assertEquals("BENCH_SUPPORTED", preacherSupport);
+    }
+
+
+    @Test
+    void seedsLowerBodyV24AndReclassifiesHipAdduction() {
+        Integer v24 = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants WHERE code IN ('backSquatSmithStanding', 'frontSquatSmithStanding', 'frontSquatDumbbellStanding', 'hackSquatMachineNarrowFeet', 'hackSquatMachineHighFeet', 'legPressMachineSingleLeg', 'legPressMachineSelectorizedSeated', 'lungeDumbbellForward', 'lungeDumbbellWalking', 'lungeBarbellReverse', 'lungeBodyweightReverse', 'splitSquatDumbbellStandard', 'bulgarianSplitSquatSmith', 'splitSquatBarbellStandard', 'bulgarianSplitSquatBodyweight', 'legExtensionMachineSingleLeg', 'hipThrustMachinePlateLoaded', 'hipThrustSmithBenchSupported', 'hipThrustDumbbellBenchSupported', 'hipThrustBodyweightBenchSupported', 'gluteKickbackMachineStanding', 'gluteKickbackBandQuadruped', 'gluteKickbackBodyweightQuadruped', 'hipAbductionCableStandingSingleLeg', 'hipAbductionBandStanding')
+                """, Integer.class);
+        assertEquals(25, v24);
+
+        Integer mappings = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations a
+                JOIN exercise_variants v ON v.id = a.exercise_variant_id
+                WHERE v.code IN ('backSquatSmithStanding', 'frontSquatSmithStanding', 'frontSquatDumbbellStanding', 'hackSquatMachineNarrowFeet', 'hackSquatMachineHighFeet', 'legPressMachineSingleLeg', 'legPressMachineSelectorizedSeated', 'lungeDumbbellForward', 'lungeDumbbellWalking', 'lungeBarbellReverse', 'lungeBodyweightReverse', 'splitSquatDumbbellStandard', 'bulgarianSplitSquatSmith', 'splitSquatBarbellStandard', 'bulgarianSplitSquatBodyweight', 'legExtensionMachineSingleLeg', 'hipThrustMachinePlateLoaded', 'hipThrustSmithBenchSupported', 'hipThrustDumbbellBenchSupported', 'hipThrustBodyweightBenchSupported', 'gluteKickbackMachineStanding', 'gluteKickbackBandQuadruped', 'gluteKickbackBodyweightQuadruped', 'hipAbductionCableStandingSingleLeg', 'hipAbductionBandStanding') AND a.mapping_version = 8
+                """, Integer.class);
+        assertEquals(109, mappings);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v WHERE v.code IN ('backSquatSmithStanding', 'frontSquatSmithStanding', 'frontSquatDumbbellStanding', 'hackSquatMachineNarrowFeet', 'hackSquatMachineHighFeet', 'legPressMachineSingleLeg', 'legPressMachineSelectorizedSeated', 'lungeDumbbellForward', 'lungeDumbbellWalking', 'lungeBarbellReverse', 'lungeBodyweightReverse', 'splitSquatDumbbellStandard', 'bulgarianSplitSquatSmith', 'splitSquatBarbellStandard', 'bulgarianSplitSquatBodyweight', 'legExtensionMachineSingleLeg', 'hipThrustMachinePlateLoaded', 'hipThrustSmithBenchSupported', 'hipThrustDumbbellBenchSupported', 'hipThrustBodyweightBenchSupported', 'gluteKickbackMachineStanding', 'gluteKickbackBandQuadruped', 'gluteKickbackBodyweightQuadruped', 'hipAbductionCableStandingSingleLeg', 'hipAbductionBandStanding')
+                AND NOT EXISTS (
+                    SELECT 1 FROM exercise_muscle_activations a
+                    WHERE a.exercise_variant_id = v.id AND a.role = 'PRIMARY'
+                )
+                """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        Integer quadriceps = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='QUADRICEPS' AND v.active
+                """, Integer.class);
+        Integer glutes = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='GLUTES' AND v.active AND e.exercise_category <> 'MOBILITY'
+                """, Integer.class);
+        assertEquals(27, quadriceps);
+        assertEquals(13, glutes);
+
+        String adductorsGroup = jdbcTemplate.queryForObject("""
+                SELECT main_muscle_group FROM exercises WHERE code='hipAdduction'
+                """, String.class);
+        assertEquals("ADDUCTORS", adductorsGroup);
+
+        Integer defaultCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.code IN ('backSquat','frontSquat','hackSquat','legPress','lunge','splitSquat',
+                                 'legExtension','hipThrust','gluteKickback','hipAbduction','hipAdduction')
+                    AND v.active AND v.is_default
+                """, Integer.class);
+        assertEquals(11, defaultCount);
+    }
+
+
+    @Test
+    void seedsHamstringsAndCalvesInV25WithStableDefaults() {
+        Integer newVariants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants WHERE code IN ('romanianDeadliftDumbbellStanding', 'romanianDeadliftDumbbellSingleLeg', 'romanianDeadliftSmithStanding', 'goodMorningSmithStanding', 'legCurlMachineSeatedUnilateral', 'legCurlMachineProneUnilateral', 'legCurlMachineStandingSingleLeg', 'legCurlCableStandingSingleLeg', 'legCurlBandStandingSingleLeg', 'nordicHamstringCurlBodyweightEccentric', 'nordicHamstringCurlBandAssisted', 'standingCalfRaiseSmithStanding', 'standingCalfRaiseDumbbellSingleLeg', 'standingCalfRaiseMachineStanding', 'standingCalfRaiseBodyweightSingleLeg', 'seatedCalfRaiseDumbbellSeated', 'seatedCalfRaisePlateSeated', 'calfPressLegPressMachinePlateLoaded', 'calfPressLegPressMachineSingleLeg', 'calfPressLegPressMachineSelectorized')
+                """, Integer.class);
+        assertEquals(20, newVariants);
+
+        Integer mappings = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations a
+                JOIN exercise_variants v ON v.id=a.exercise_variant_id
+                WHERE a.mapping_version=9 AND v.code IN ('romanianDeadliftDumbbellStanding', 'romanianDeadliftDumbbellSingleLeg', 'romanianDeadliftSmithStanding', 'goodMorningSmithStanding', 'legCurlMachineSeatedUnilateral', 'legCurlMachineProneUnilateral', 'legCurlMachineStandingSingleLeg', 'legCurlCableStandingSingleLeg', 'legCurlBandStandingSingleLeg', 'nordicHamstringCurlBodyweightEccentric', 'nordicHamstringCurlBandAssisted', 'standingCalfRaiseSmithStanding', 'standingCalfRaiseDumbbellSingleLeg', 'standingCalfRaiseMachineStanding', 'standingCalfRaiseBodyweightSingleLeg', 'seatedCalfRaiseDumbbellSeated', 'seatedCalfRaisePlateSeated', 'calfPressLegPressMachinePlateLoaded', 'calfPressLegPressMachineSingleLeg', 'calfPressLegPressMachineSelectorized')
+                """, Integer.class);
+        assertEquals(59, mappings);
+
+        Integer hamstrings = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='HAMSTRINGS' AND v.active
+                """, Integer.class);
+        Integer calves = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='CALVES' AND v.active AND e.exercise_category <> 'MOBILITY'
+                """, Integer.class);
+        assertEquals(15, hamstrings);
+        assertEquals(11, calves);
+
+        String deadliftGroup = jdbcTemplate.queryForObject("""
+                SELECT main_muscle_group FROM exercises WHERE code='deadlift'
+                """, String.class);
+        assertEquals("FULL_BODY", deadliftGroup);
+
+        Integer deadliftVariants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v
+                JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.code='deadlift' AND v.active
+                """, Integer.class);
+        assertEquals(3, deadliftVariants);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v WHERE v.code IN ('romanianDeadliftDumbbellStanding', 'romanianDeadliftDumbbellSingleLeg', 'romanianDeadliftSmithStanding', 'goodMorningSmithStanding', 'legCurlMachineSeatedUnilateral', 'legCurlMachineProneUnilateral', 'legCurlMachineStandingSingleLeg', 'legCurlCableStandingSingleLeg', 'legCurlBandStandingSingleLeg', 'nordicHamstringCurlBodyweightEccentric', 'nordicHamstringCurlBandAssisted', 'standingCalfRaiseSmithStanding', 'standingCalfRaiseDumbbellSingleLeg', 'standingCalfRaiseMachineStanding', 'standingCalfRaiseBodyweightSingleLeg', 'seatedCalfRaiseDumbbellSeated', 'seatedCalfRaisePlateSeated', 'calfPressLegPressMachinePlateLoaded', 'calfPressLegPressMachineSingleLeg', 'calfPressLegPressMachineSelectorized')
+                AND NOT EXISTS (
+                    SELECT 1 FROM exercise_muscle_activations a
+                    WHERE a.exercise_variant_id=v.id AND a.role='PRIMARY'
+                )
+                """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        Integer defaults = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.code IN (
+                    'romanianDeadlift','deadlift','goodMorning','legCurl','nordicHamstringCurl',
+                    'standingCalfRaise','seatedCalfRaise','calfPressLegPress'
+                ) AND v.active AND v.is_default
+                """, Integer.class);
+        assertEquals(8, defaults);
+
+        String nordicSupport = jdbcTemplate.queryForObject("""
+                SELECT support_type FROM exercise_variants
+                WHERE code='nordicHamstringCurlBandAssisted'
+                """, String.class);
+        assertEquals("FLOOR_SUPPORTED", nordicSupport);
+    }
+
+
+    @Test
+    void seedsCoreByMovementPatternInV26() {
+        Integer variants = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='CORE' AND v.active AND e.exercise_category <> 'MOBILITY'
+                """, Integer.class);
+        assertEquals(27, variants);
+
+        Integer families = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercises WHERE main_muscle_group='CORE' AND active AND exercise_category <> 'MOBILITY'
+                """, Integer.class);
+        assertEquals(11, families);
+
+        Integer newMappings = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations WHERE mapping_version=10
+                """, Integer.class);
+        assertEquals(70, newMappings);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='CORE' AND v.active AND e.exercise_category <> 'MOBILITY'
+                  AND NOT EXISTS (SELECT 1 FROM exercise_muscle_activations a
+                                  WHERE a.exercise_variant_id=v.id AND a.role='PRIMARY')
+                """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        Integer activeDefaults = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='CORE' AND v.active AND e.exercise_category <> 'MOBILITY' AND v.is_default
+                """, Integer.class);
+        assertEquals(11, activeDefaults);
+
+        String pallofPattern = jdbcTemplate.queryForObject("""
+                SELECT movement_pattern FROM exercises WHERE code='pallofPress'
+                """, String.class);
+        String woodchopperPattern = jdbcTemplate.queryForObject("""
+                SELECT movement_pattern FROM exercises WHERE code='woodchopper'
+                """, String.class);
+        assertEquals("ANTI_ROTATION", pallofPattern);
+        assertEquals("TRUNK_ROTATION", woodchopperPattern);
+
+        String sidePlankUnit = jdbcTemplate.queryForObject("""
+                SELECT default_unit FROM exercises WHERE code='sidePlank'
+                """, String.class);
+        assertEquals("SECONDS", sidePlankUnit);
+
+        String visibleHangingName = jdbcTemplate.queryForObject("""
+                SELECT name FROM exercise_variants WHERE code='legRaiseHanging'
+                """, String.class);
+        assertEquals("Elevación de piernas colgado", visibleHangingName);
+    }
+
+
+    @Test
+    void seedsForearmAndGripFamiliesInV27WithoutSyntheticMuscleRegions() {
+        Integer families=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercises WHERE main_muscle_group='FOREARMS' AND active
+                """, Integer.class);
+        assertEquals(7,families);
+        Integer variants=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='FOREARMS' AND v.active
+                """, Integer.class);
+        assertEquals(20,variants);
+        Integer mapping=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations WHERE mapping_version=11
+                """, Integer.class);
+        assertEquals(41,mapping);
+        Integer missingPrimary=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='FOREARMS' AND v.active AND NOT EXISTS
+                  (SELECT 1 FROM exercise_muscle_activations a
+                   WHERE a.exercise_variant_id=v.id AND a.role='PRIMARY')
+                """, Integer.class);
+        assertEquals(0,missingPrimary);
+        Integer defaults=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group='FOREARMS' AND v.active AND v.is_default
+                """, Integer.class);
+        assertEquals(7,defaults);
+        Integer secondsFamilies=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercises
+                WHERE code IN ('farmerCarry','deadHang','staticGripHold')
+                  AND default_unit='SECONDS' AND calories_estimation_type='DURATION_BASED'
+                """, Integer.class);
+        assertEquals(3,secondsFamilies);
+        Integer deepWithoutSvg=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM muscles WHERE code IN
+                ('PRONATOR_TERES','PRONATOR_QUADRATUS','SUPINATOR')
+                AND has_svg_region=false AND muscle_group='FOREARMS'
+                """,Integer.class);
+        assertEquals(3,deepWithoutSvg);
+        String pronation=jdbcTemplate.queryForObject("""
+                SELECT primary_focus FROM exercise_variants
+                WHERE code='forearmPronationDumbbellSeated'
+                """,String.class);
+        String supination=jdbcTemplate.queryForObject("""
+                SELECT primary_focus FROM exercise_variants
+                WHERE code='forearmSupinationDumbbellSeated'
+                """,String.class);
+        assertEquals("FOREARM_PRONATION",pronation);
+        assertEquals("FOREARM_SUPINATION",supination);
+        String earlierReverseCurl=jdbcTemplate.queryForObject("""
+                SELECT e.main_muscle_group FROM exercises e WHERE e.code='reverseCurl'
+                """,String.class);
+        assertEquals("BICEPS",earlierReverseCurl);
+    }
+
+
+    @Test
+    void seedsScapularAndRotatorCuffCatalogV28WithoutFakeSvgMuscles() {
+        Integer totalFamilies=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercises
+                WHERE main_muscle_group IN ('SCAPULAR','ROTATOR_CUFF') AND active
+                """,Integer.class);
+        assertEquals(7,totalFamilies);
+        Integer totalVariants=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group IN ('SCAPULAR','ROTATOR_CUFF') AND v.active
+                """,Integer.class);
+        assertEquals(17,totalVariants);
+        Integer mapped=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_muscle_activations WHERE mapping_version=12
+                """,Integer.class);
+        assertEquals(43,mapped);
+        Integer defaults=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group IN ('SCAPULAR','ROTATOR_CUFF') AND v.is_default AND v.active
+                """,Integer.class);
+        assertEquals(7,defaults);
+        Integer missingPrimary=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.main_muscle_group IN ('SCAPULAR','ROTATOR_CUFF') AND v.active
+                  AND NOT EXISTS (SELECT 1 FROM exercise_muscle_activations a
+                                  WHERE a.exercise_variant_id=v.id AND a.role='PRIMARY')
+                """,Integer.class);
+        assertEquals(0,missingPrimary);
+        Integer innerRotatorNoSvg=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM muscles WHERE code='SUBSCAPULARIS'
+                AND muscle_group='ROTATOR_CUFF' AND has_svg_region=false
+                """,Integer.class);
+        assertEquals(1,innerRotatorNoSvg);
+        String externalFocus=jdbcTemplate.queryForObject("""
+                SELECT primary_focus FROM exercise_variants
+                WHERE code='shoulderExternalRotationBandStanding'
+                """,String.class);
+        String internalFocus=jdbcTemplate.queryForObject("""
+                SELECT primary_focus FROM exercise_variants
+                WHERE code='shoulderInternalRotationBandStanding'
+                """,String.class);
+        assertEquals("ROTATOR_CUFF_EXTERNAL_ROTATION",externalFocus);
+        assertEquals("ROTATOR_CUFF_INTERNAL_ROTATION",internalFocus);
+        Integer existingFacePull=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercises WHERE code='facePull' AND main_muscle_group='SHOULDERS'
+                """,Integer.class);
+        assertEquals(1,existingFacePull);
+    }
+
+
+    @Test
+    void keepsDefaultPronatedMediumPullupAndThreeTricepsFamilies() {
+        String defaultPullup=jdbcTemplate.queryForObject("""
+                SELECT v.code FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+                WHERE e.code='pullUp' AND v.active AND v.is_default
+                """,String.class);
+        assertEquals("pullUpBodyweightPronatedMediumGrip",defaultPullup);
+
+        Integer tricepsFamilies=jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM exercises e
+                WHERE e.code IN ('tricepsPushdown','overheadTricepsExtension','lyingTricepsExtension')
+                  AND e.main_muscle_group='TRICEPS' AND e.active
+                """,Integer.class);
+        assertEquals(3,tricepsFamilies);
+    }
+
+    @Test
+    void addsManualClassificationFlagWithoutChangingHistoricDays() {
+        Integer legacyManual = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM workout_days WHERE day_type_manual IS NULL", Integer.class);
+        assertEquals(0, legacyManual);
+        Integer column = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_name = 'workout_days' AND column_name = 'day_type_manual'
+            """, Integer.class);
+        assertEquals(1, column);
+    }
+
+    @Test
+    void classifiesBodyweightFacilitiesAndKeepsWallInsideTheSameFamily() {
+        Integer all = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM exercise_variants WHERE equipment='BODYWEIGHT'",Integer.class);
+        Integer noEquipment = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants WHERE equipment='BODYWEIGHT'
+            AND required_facility IN ('NONE','WALL')""",Integer.class);
+        Integer wall = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants WHERE equipment='BODYWEIGHT'
+            AND required_facility='WALL'""",Integer.class);
+        // V34 adds two bench-supported Copenhagen variations and one floor adduction.
+        assertEquals(57,all);
+        assertEquals(33,noEquipment);
+        assertEquals(4,wall);
+        Integer facilityViolations = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants v JOIN exercises e ON e.id=v.exercise_id
+            WHERE e.code IN ('pullUp','dip','scapularPullUp','deadHang')
+            AND v.required_facility='NONE' AND v.equipment='BODYWEIGHT'""",Integer.class);
+        assertEquals(0,facilityViolations);
+        String selectedWall = jdbcTemplate.queryForObject("""
+            SELECT required_facility FROM exercise_variants WHERE code='scapularPushUpWall'
+            """,String.class);
+        assertEquals("WALL",selectedWall);
+    }
+    @Test
+    void supportsTimedAndAssistedSetsWithoutBreakingHistoricalRows() {
+        Integer metrics=jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_name='exercise_set_logs'
+              AND column_name IN ('duration_seconds','distance_meters',
+                                  'added_weight_kg','assistance_weight_kg','load_mode')
+            """,Integer.class);
+        assertEquals(5,metrics);
+    }
+    @Test
+    void supportsRepetitionAndTimedWorkoutPlanTargets() {
+        Integer nullableReps=jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_name='workout_exercises' AND column_name='reps' AND is_nullable='YES'
+            """,Integer.class);
+        Integer timed=jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_name='workout_exercises'
+            AND column_name IN ('target_duration_seconds','target_distance_meters')
+            """,Integer.class);
+        assertEquals(1,nullableReps);
+        assertEquals(2,timed);
+    }
+    @Test void createsEnduranceTablesForActivitiesLapsAndSensors() {
+        Integer count=jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM information_schema.tables
+            WHERE table_name IN ('endurance_activities','endurance_laps','endurance_samples')
+            """,Integer.class);
+        assertEquals(3,count);
+    }
+    @Test
+    void seedsBodyweightConditioningAndIsometricsV33() {
+        Integer variants = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants WHERE code IN (
+            'airSquatBodyweight','gluteBridgeBodyweightFloor','wallSitBodyweight',
+            'hollowHoldBodyweight','mountainClimberBodyweightAlternating',
+            'burpeeBodyweightStandard','jumpingJackBodyweightStandard','pushUpKneesBodyweight')
+            """,Integer.class);
+        assertEquals(8,variants);
+        Integer wall = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants
+            WHERE code='wallSitBodyweight'
+              AND resistance_source='BODYWEIGHT'
+              AND required_facility='WALL'
+            """,Integer.class);
+        assertEquals(1,wall);
+        String unit=jdbcTemplate.queryForObject(
+            "SELECT default_unit FROM exercises WHERE code='hollowHold'",String.class);
+        assertEquals("SECONDS",unit);
+    }
+
+    @Test
+    void seedsAdductorFamiliesV34WithoutDuplicatingExistingAdduction() {
+        Integer families = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercises
+            WHERE main_muscle_group = 'ADDUCTORS'
+              AND code IN ('hipAdduction','copenhagenPlank','adductorSqueeze') AND active
+            """, Integer.class);
+        assertEquals(3, families);
+
+        Integer variants = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants
+            WHERE code IN (
+                'hipAdductionCableStandingSingleLeg',
+                'hipAdductionBandStandingSingleLeg',
+                'hipAdductionBodyweightSideLying',
+                'copenhagenPlankShortLeverBench',
+                'copenhagenPlankLongLeverBench',
+                'adductorSqueezeBallSupine',
+                'adductorSqueezeBallSeated'
+            )
+            """, Integer.class);
+        assertEquals(7, variants);
+
+        Integer mappings = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_muscle_activations
+            WHERE mapping_version = 14
+            """, Integer.class);
+        assertEquals(14, mappings);
+
+        Integer missingPrimary = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants v
+            JOIN exercises e ON e.id = v.exercise_id
+            WHERE e.main_muscle_group = 'ADDUCTORS' AND v.active
+              AND NOT EXISTS (
+                  SELECT 1 FROM exercise_muscle_activations a
+                  WHERE a.exercise_variant_id = v.id AND a.role = 'PRIMARY'
+              )
+            """, Integer.class);
+        assertEquals(0, missingPrimary);
+
+        Integer defaults = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants v
+            JOIN exercises e ON e.id = v.exercise_id
+            WHERE e.main_muscle_group = 'ADDUCTORS' AND v.active AND v.is_default
+            """, Integer.class);
+        assertEquals(3, defaults);
+
+        Integer duplicateDefaults = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM (
+                SELECT e.id FROM exercises e JOIN exercise_variants v ON v.exercise_id = e.id
+                WHERE e.main_muscle_group = 'ADDUCTORS' AND v.active AND v.is_default
+                GROUP BY e.id HAVING COUNT(*) <> 1
+            ) candidates
+            """, Integer.class);
+        assertEquals(0, duplicateDefaults);
+
+        Integer isoTimers = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercises
+            WHERE code IN ('copenhagenPlank','adductorSqueeze')
+              AND default_unit = 'SECONDS' AND calories_estimation_type = 'DURATION_BASED'
+            """, Integer.class);
+        assertEquals(2, isoTimers);
+
+        Integer isometricLoads = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants v
+            WHERE v.code IN (
+                'copenhagenPlankShortLeverBench','copenhagenPlankLongLeverBench',
+                'adductorSqueezeBallSupine','adductorSqueezeBallSeated'
+            ) AND v.contraction_type = 'ISOMETRIC'
+              AND v.resistance_source = 'BODYWEIGHT'
+            """, Integer.class);
+        assertEquals(4, isometricLoads);
+
+        Integer copenhagenBenches = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM exercise_variants
+            WHERE code IN ('copenhagenPlankShortLeverBench','copenhagenPlankLongLeverBench')
+              AND required_facility = 'BENCH'
+            """, Integer.class);
+        assertEquals(2, copenhagenBenches);
+
+        String originalDefault = jdbcTemplate.queryForObject("""
+            SELECT code FROM exercise_variants
+            WHERE exercise_id = (SELECT id FROM exercises WHERE code = 'hipAdduction')
+              AND is_default = true
+            """, String.class);
+        assertEquals("hipAdductionMachineSeated", originalDefault);
     }
 }

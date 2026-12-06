@@ -1,0 +1,38 @@
+name: Apply approved mint background to FitCore equipment
+on:
+  push:
+    branches:
+      - fix/catalog-search-and-variant-names
+    paths:
+      - scripts/standardize-fitcore-equipment-backgrounds.py
+
+permissions:
+  contents: write
+
+jobs:
+  normalize-backgrounds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install image processing dependencies
+        run: python -m pip install "numpy>=2,<3" "pillow>=11,<13"
+      - name: Recolor SVG assets from the approved shared reference
+        run: python scripts/standardize-fitcore-equipment-backgrounds.py
+      - name: Commit and push generated independent assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/main/resources/static/fitcore-lab/equipment-icon-*.svg
+          git add src/main/resources/static/fitcore-lab/equipment-picker-icons.js
+          git add src/test/js/equipment-filter-picker.test.cjs
+          if git diff --cached --quiet; then
+            echo "All backgrounds already standardized"
+            exit 0
+          fi
+          git commit -m "fix(ui): unify six equipment icon backgrounds with muscle palette"
+          git push origin HEAD:fix/catalog-search-and-variant-names

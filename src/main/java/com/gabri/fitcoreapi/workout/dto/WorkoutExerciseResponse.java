@@ -8,20 +8,30 @@ public record WorkoutExerciseResponse(
         Integer exerciseOrder,
         Integer sets,
         Integer reps,
+        Integer targetDurationSeconds,
+        java.math.BigDecimal targetDistanceMeters,
         Integer restSeconds,
         String exerciseVariantCode,
         String exerciseVariantName,
         String exerciseCode,
         String imageUrl,
         String thumbnailUrl,
-        String imageAltText
+        String imageAltText,
+        Integer repsMax,
+        Integer targetDurationMaxSeconds,
+        Integer targetRirMin,
+        Integer targetRirMax,
+        com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode
 ) {
     public static WorkoutExerciseResponse from(WorkoutExercise value) {
         ExerciseVariant variant = value.getExerciseVariant();
         return new WorkoutExerciseResponse(
-                value.getId(), value.getExerciseOrder(), value.getSets(), value.getReps(), value.getRestSeconds(),
+                value.getId(), value.getExerciseOrder(), value.getSets(), value.getReps(),
+                value.getTargetDurationSeconds(), value.getTargetDistanceMeters(), value.getRestSeconds(),
                 variant.getCode(), variant.getName(), variant.getExercise().getCode(), variant.getImageUrl(),
-                variant.getThumbnailUrl(), variant.getImageAltText()
+                variant.getThumbnailUrl(), variant.getImageAltText(),
+                value.getRepsMax(), value.getTargetDurationMaxSeconds(),
+                value.getTargetRirMin(), value.getTargetRirMax(), value.getCountingMode()
         );
     }
 }
