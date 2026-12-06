@@ -20,6 +20,10 @@ public class WorkoutSessionExerciseResponse {
     private String notes;
     private com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode countingMode;
     public com.gabri.fitcoreapi.workout.domain.TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
+    private Integer plannedExerciseOrder;
+    private Integer plannedSets;
+    private BigDecimal plannedDistanceMeters;
+    private Integer plannedRestSeconds;
     private Integer plannedReps;
     private Integer plannedRepsMax;
     private Integer plannedDurationSeconds;
@@ -71,18 +75,23 @@ public class WorkoutSessionExerciseResponse {
                 sessionExercise.getNotes()
         );
         response.countingMode = sessionExercise.getCountingMode();
-        var planned = sessionExercise.getWorkoutExercise();
-        if (planned != null) {
-            response.plannedReps = planned.getReps();
-            response.plannedRepsMax = planned.getRepsMax();
-            response.plannedDurationSeconds = planned.getTargetDurationSeconds();
-            response.plannedDurationMaxSeconds = planned.getTargetDurationMaxSeconds();
-            response.plannedRirMin = planned.getTargetRirMin();
-            response.plannedRirMax = planned.getTargetRirMax();
-        }
+        response.plannedExerciseOrder = sessionExercise.getPlannedExerciseOrder();
+        response.plannedSets = sessionExercise.getPlannedSets();
+        response.plannedReps = sessionExercise.getPlannedReps();
+        response.plannedRepsMax = sessionExercise.getPlannedRepsMax();
+        response.plannedDurationSeconds = sessionExercise.getPlannedDurationSeconds();
+        response.plannedDurationMaxSeconds = sessionExercise.getPlannedDurationMaxSeconds();
+        response.plannedRirMin = sessionExercise.getPlannedRirMin();
+        response.plannedRirMax = sessionExercise.getPlannedRirMax();
+        response.plannedDistanceMeters = sessionExercise.getPlannedDistanceMeters();
+        response.plannedRestSeconds = sessionExercise.getPlannedRestSeconds();
         return response;
     }
 
+    public Integer getPlannedExerciseOrder() { return plannedExerciseOrder; }
+    public Integer getPlannedSets() { return plannedSets; }
+    public BigDecimal getPlannedDistanceMeters() { return plannedDistanceMeters; }
+    public Integer getPlannedRestSeconds() { return plannedRestSeconds; }
     public Integer getPlannedReps() { return plannedReps; }
     public Integer getPlannedRepsMax() { return plannedRepsMax; }
     public Integer getPlannedDurationSeconds() { return plannedDurationSeconds; }

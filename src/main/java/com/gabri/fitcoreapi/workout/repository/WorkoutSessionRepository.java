@@ -23,6 +23,12 @@ public interface WorkoutSessionRepository extends JpaRepository<WorkoutSession, 
 
     Optional<WorkoutSession> findByIdAndUser(Long id, User user);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select s from WorkoutSession s where s.id = :id and s.user.id = :userId")
+    Optional<WorkoutSession> findOwnedForUpdate(
+            @org.springframework.data.repository.query.Param("id") Long id,
+            @org.springframework.data.repository.query.Param("userId") Long userId);
+
     List<WorkoutSession> findByUserIdAndSessionDateBetweenOrderBySessionDateAsc(
             Long userId, LocalDate startDate, LocalDate endDate);
 

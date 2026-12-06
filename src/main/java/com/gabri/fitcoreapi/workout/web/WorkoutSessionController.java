@@ -17,6 +17,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import com.gabri.fitcoreapi.workout.dto.RecordSessionCardioRequest;
+import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCardioBlockResponse;
+import com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest;
 
 @Tag(name = "Workout Sessions", description = "Operations related to real workout sessions")
 @RestController
@@ -38,7 +41,14 @@ public class WorkoutSessionController {
     ) {
         // Requests from older clients keep the original service entry point.
         // The new type-aware path is used only when the user supplies a choice.
-        WorkoutSession workoutSession = request.getTrainingDayType() == null
+        WorkoutSession workoutSession = request.isSupportsSessionCardio()
+                ? workoutSessionService.createWorkoutSession(
+                        userId, request.getWorkoutDayId(), request.getSessionDate(),
+                        request.getSessionCategory(), request.getSessionIntensity(),
+                        request.getDurationMinutes(), request.getNotes(),
+                        request.getEstimatedTotalCaloriesBurned(), request.getTrainingDayType(),
+                        request.isTrainingDayTypeManual(), true)
+                : request.getTrainingDayType() == null
                 && !request.isTrainingDayTypeManual()
                 ? workoutSessionService.createWorkoutSession(
                         userId, request.getWorkoutDayId(), request.getSessionDate(),
@@ -59,10 +69,38 @@ public class WorkoutSessionController {
     @Operation(summary = "Load the exercises of the linked plan day into an empty, in-progress session")
     @PostMapping("/{workoutSessionId}/import-planned-exercises")
     public WorkoutSessionResponse importPlannedExercises(
-            @PathVariable Long userId, @PathVariable Long workoutSessionId
+            @PathVariable Long userId, @PathVariable Long workoutSessionId,
+            @RequestParam(defaultValue = "false") boolean supportsSessionCardio
     ) {
-        return WorkoutSessionResponse.from(
-                workoutSessionService.importPlannedExercises(userId, workoutSessionId));
+        return WorkoutSessionResponse.from(supportsSessionCardio
+                ? workoutSessionService.importPlannedExercises(userId, workoutSessionId, true)
+                : workoutSessionService.importPlannedExercises(userId, workoutSessionId));
+    }
+
+    @GetMapping("/{workoutSessionId}/cardio-blocks")
+    public List<WorkoutSessionCardioBlockResponse> listCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId) {
+        return workoutSessionService.listCardio(userId, workoutSessionId);
+    }
+
+    @PostMapping("/{workoutSessionId}/cardio-blocks")
+    @ResponseStatus(HttpStatus.CREATED)
+    public WorkoutSessionCardioBlockResponse addFreeCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId, @Valid @RequestBody CreateWorkoutDayCardioBlockRequest request) {
+        return workoutSessionService.addFreeCardio(userId, workoutSessionId, request);
+    }
+
+    @PutMapping("/{workoutSessionId}/cardio-blocks/{blockId}/result")
+    public WorkoutSessionCardioBlockResponse recordCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId, @PathVariable Long blockId,
+            @Valid @RequestBody RecordSessionCardioRequest request) {
+        return workoutSessionService.recordCardio(userId, workoutSessionId, blockId, request);
+    }
+
+    @PutMapping("/{workoutSessionId}/cardio-blocks/{blockId}/skip")
+    public WorkoutSessionCardioBlockResponse skipCardio(@PathVariable Long userId,
+            @PathVariable Long workoutSessionId, @PathVariable Long blockId) {
+        return workoutSessionService.skipCardio(userId, workoutSessionId, blockId);
     }
 
     @Operation(summary = "Get workout sessions of a user, optionally filtered by date range")

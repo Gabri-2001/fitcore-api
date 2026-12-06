@@ -23,6 +23,11 @@ import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Comparator;
+import com.gabri.fitcoreapi.workout.domain.WorkoutSessionCardioBlock;
+import com.gabri.fitcoreapi.workout.domain.WorkoutDayType;
+import com.gabri.fitcoreapi.workout.dto.WorkoutSessionCardioBlockResponse;
+import com.gabri.fitcoreapi.workout.dto.RecordSessionCardioRequest;
+import com.gabri.fitcoreapi.workout.dto.CreateWorkoutDayCardioBlockRequest;
 
 @Service
 @Transactional
@@ -50,8 +55,16 @@ public class WorkoutSessionService {
             WorkoutSessionIntensity intensity, Integer durationMinutes, String notes,
             BigDecimal calories, com.gabri.fitcoreapi.workout.domain.WorkoutDayType dayType,
             boolean dayTypeManual) {
-        WorkoutSession session = createWorkoutSession(userId, workoutDayId, sessionDate,
-                category, intensity, durationMinutes, notes, calories);
+        return createWorkoutSession(userId, workoutDayId, sessionDate, category, intensity,
+                durationMinutes, notes, calories, dayType, dayTypeManual, false);
+    }
+
+    public WorkoutSession createWorkoutSession(Long userId, Long workoutDayId,
+            LocalDate sessionDate, WorkoutSessionCategory category,
+            WorkoutSessionIntensity intensity, Integer durationMinutes, String notes,
+            BigDecimal calories, WorkoutDayType dayType, boolean dayTypeManual, boolean supportsCardio) {
+        WorkoutSession session = createWorkoutSessionInternal(userId, workoutDayId, sessionDate,
+                category, intensity, durationMinutes, notes, calories, supportsCardio);
         if(dayTypeManual && dayType == null) {
             throw new BusinessRuleException("Selecciona un tipo de entrenamiento manual");
         }
@@ -76,6 +89,13 @@ public class WorkoutSessionService {
             String notes,
             BigDecimal estimatedTotalCaloriesBurned
     ) {
+        return createWorkoutSessionInternal(userId, workoutDayId, sessionDate, sessionCategory,
+                sessionIntensity, durationMinutes, notes, estimatedTotalCaloriesBurned, false);
+    }
+
+    private WorkoutSession createWorkoutSessionInternal(Long userId, Long workoutDayId,
+            LocalDate sessionDate, WorkoutSessionCategory sessionCategory, WorkoutSessionIntensity sessionIntensity,
+            Integer durationMinutes, String notes, BigDecimal estimatedTotalCaloriesBurned, boolean supportsCardio) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         messageResolver.get("error.user.notFound", userId)
@@ -106,7 +126,7 @@ public class WorkoutSessionService {
             }
 
             workoutSession.setWorkoutDay(workoutDay);
-            populateFromWorkoutDay(workoutSession, workoutDay);
+            populateFromWorkoutDay(workoutSession, workoutDay, supportsCardio);
         }
 
         return workoutSessionRepository.save(workoutSession);
@@ -117,10 +137,10 @@ public class WorkoutSessionService {
      * Changing a plan later must never rewrite the sets or exercise list
      * belonging to an existing session.
      */
-    private void populateFromWorkoutDay(WorkoutSession session, WorkoutDay workoutDay) {
-        // Until session cardio recording exists, never silently import just the strength portion.
-        if (!workoutDay.getCardioBlocks().isEmpty())
-            throw new BusinessRuleException("El registro de sesiones con cardio planificado todavía no está disponible");
+    private void populateFromWorkoutDay(WorkoutSession session, WorkoutDay workoutDay, boolean supportsCardio) {
+        if (!supportsCardio && !workoutDay.getCardioBlocks().isEmpty())
+            throw new BusinessRuleException("El cliente debe admitir el registro cardiovascular de la sesión");
+        if (supportsCardio) workoutDay.getCardioBlocks().forEach(session::addCardioBlock);
         workoutDay.getWorkoutExercises().stream()
                 .sorted(Comparator.comparing(WorkoutExercise::getExerciseOrder))
                 .forEach(planned -> {
@@ -130,7 +150,7 @@ public class WorkoutSessionService {
                     );
                     // Extended targets remain recommendations, never measured results.
                     // Preserve historical prefill for legacy fixed-target plans.
-                    boolean extended = planned.hasExtendedTargets();
+                    boolean extended = supportsCardio || planned.hasExtendedTargets();
                     for (int number = 1; number <= planned.getSets(); number++) {
                         ExerciseSetLog set = new ExerciseSetLog(
                                 sessionExercise, number, null, extended ? null : planned.getReps(),
@@ -152,21 +172,25 @@ public class WorkoutSessionService {
      * Never overwrites an exercise the user has already recorded.
      */
     public WorkoutSession importPlannedExercises(Long userId, Long sessionId) {
-        WorkoutSession session = getWorkoutSessionById(userId, sessionId);
+        return importPlannedExercises(userId, sessionId, false);
+    }
+
+    public WorkoutSession importPlannedExercises(Long userId, Long sessionId, boolean supportsCardio) {
+        WorkoutSession session = ownedForUpdate(userId, sessionId);
         if (!session.isEditable()) {
             throw new BusinessRuleException("Solo se pueden cargar ejercicios en sesiones en curso");
         }
         if (session.getWorkoutDay() == null) {
             throw new BusinessRuleException("Esta sesión no tiene un día del plan asociado");
         }
-        if (!session.getSessionExercises().isEmpty()) {
+        if (!session.getSessionExercises().isEmpty() || !session.getCardioBlocks().isEmpty()) {
             throw new BusinessRuleException(
                     "La sesión ya contiene ejercicios. No se importarán duplicados");
         }
-        if (session.getWorkoutDay().getWorkoutExercises().isEmpty()) {
+        if (session.getWorkoutDay().getWorkoutExercises().isEmpty() && session.getWorkoutDay().getCardioBlocks().isEmpty()) {
             throw new BusinessRuleException("El día del plan seleccionado no contiene ejercicios");
         }
-        populateFromWorkoutDay(session, session.getWorkoutDay());
+        populateFromWorkoutDay(session, session.getWorkoutDay(), supportsCardio);
         return workoutSessionRepository.save(session);
     }
 
@@ -236,7 +260,7 @@ public class WorkoutSessionService {
     public WorkoutSession updateWorkoutSession(Long userId, Long workoutSessionId,
             LocalDate sessionDate, WorkoutSessionCategory category, WorkoutSessionIntensity intensity,
             Integer durationMinutes, String notes, BigDecimal estimatedCalories) {
-        WorkoutSession session = getWorkoutSessionById(userId, workoutSessionId);
+        WorkoutSession session = ownedForUpdate(userId, workoutSessionId);
         try {
             session.update(sessionDate, category, intensity, durationMinutes, notes, estimatedCalories);
         } catch (IllegalStateException exception) {
@@ -246,7 +270,7 @@ public class WorkoutSessionService {
     }
 
     public WorkoutSession completeWorkoutSession(Long userId, Long workoutSessionId) {
-        WorkoutSession session = getWorkoutSessionById(userId, workoutSessionId);
+        WorkoutSession session = ownedForUpdate(userId, workoutSessionId);
         try {
             session.complete(Instant.now());
         } catch (IllegalStateException exception) {
@@ -256,7 +280,7 @@ public class WorkoutSessionService {
     }
 
     public WorkoutSession cancelWorkoutSession(Long userId, Long workoutSessionId) {
-        WorkoutSession session = getWorkoutSessionById(userId, workoutSessionId);
+        WorkoutSession session = ownedForUpdate(userId, workoutSessionId);
         try {
             session.cancel();
         } catch (IllegalStateException exception) {
@@ -265,8 +289,65 @@ public class WorkoutSessionService {
         return session;
     }
 
+    private WorkoutSession ownedForUpdate(Long userId, Long sessionId) {
+        return workoutSessionRepository.findOwnedForUpdate(sessionId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        messageResolver.get("error.workoutSession.notFound", sessionId)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<WorkoutSessionCardioBlockResponse> listCardio(Long userId, Long sessionId) {
+        return getWorkoutSessionById(userId, sessionId).getCardioBlocks().stream()
+                .map(WorkoutSessionCardioBlockResponse::from).toList();
+    }
+
+    private WorkoutSessionCardioBlock ownedCardioForUpdate(Long userId, Long sessionId, Long blockId) {
+        return ownedForUpdate(userId, sessionId).getCardioBlocks().stream()
+                .filter(b -> blockId.equals(b.getId())).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Cardio block not found"));
+    }
+
+    public WorkoutSessionCardioBlockResponse recordCardio(Long userId, Long sessionId, Long blockId,
+            RecordSessionCardioRequest request) {
+        var block = ownedCardioForUpdate(userId, sessionId, blockId);
+        if (request.actualElapsedSeconds() == null)
+            throw new BusinessRuleException("Actual elapsed seconds are required");
+        try {
+            block.recordResult(request.actualStartedAt(), request.actualElapsedSeconds(), request.actualMovingSeconds(),
+                    request.actualDistanceMeters(), request.averageHeartRate(), request.perceivedIntensity(), request.notes());
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            throw new BusinessRuleException(ex.getMessage());
+        }
+        return WorkoutSessionCardioBlockResponse.from(block);
+    }
+
+    public WorkoutSessionCardioBlockResponse skipCardio(Long userId, Long sessionId, Long blockId) {
+        var block = ownedCardioForUpdate(userId, sessionId, blockId);
+        try {
+            block.skip();
+        } catch (IllegalStateException ex) {
+            throw new BusinessRuleException(ex.getMessage());
+        }
+        return WorkoutSessionCardioBlockResponse.from(block);
+    }
+
+    public WorkoutSessionCardioBlockResponse addFreeCardio(Long userId, Long sessionId,
+            CreateWorkoutDayCardioBlockRequest request) {
+        var session = ownedForUpdate(userId, sessionId);
+        if (session.getWorkoutDay() != null)
+            throw new BusinessRuleException("This operation is for free sessions only");
+        try {
+            var block = session.addCardioBlock(request.toDomain());
+            entityManager.persist(block);
+            entityManager.flush();
+            return WorkoutSessionCardioBlockResponse.from(block);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            throw new BusinessRuleException(ex.getMessage());
+        }
+    }
+
     public void deleteWorkoutSession(Long userId, Long workoutSessionId) {
-        WorkoutSession session = getWorkoutSessionById(userId, workoutSessionId);
+        WorkoutSession session = ownedForUpdate(userId, workoutSessionId);
         if (session.getStatus() == WorkoutSessionStatus.COMPLETED) {
             throw new BusinessRuleException("Completed workout sessions cannot be deleted; cancel or retain the history");
         }

@@ -42,6 +42,41 @@ public class WorkoutSessionExercise extends BaseEntity {
     private TrainingPrescription.CountingMode countingMode = TrainingPrescription.CountingMode.TOTAL;
     public TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
 
+    @Column(name = "has_prescription_snapshot", nullable = false)
+    private boolean hasPrescriptionSnapshot;
+
+    @Column(name = "snapshot_exercise_order")
+    private Integer plannedExerciseOrder;
+    @Column(name = "snapshot_sets")
+    private Integer plannedSets;
+    @Column(name = "snapshot_reps")
+    private Integer plannedReps;
+    @Column(name = "snapshot_reps_max")
+    private Integer plannedRepsMax;
+    @Column(name = "snapshot_duration_seconds")
+    private Integer plannedDurationSeconds;
+    @Column(name = "snapshot_duration_max_seconds")
+    private Integer plannedDurationMaxSeconds;
+    @Column(name = "snapshot_rir_min")
+    private Integer plannedRirMin;
+    @Column(name = "snapshot_rir_max")
+    private Integer plannedRirMax;
+    @Column(name = "snapshot_distance_meters", precision = 12, scale = 2)
+    private BigDecimal plannedDistanceMeters;
+    @Column(name = "snapshot_rest_seconds")
+    private Integer plannedRestSeconds;
+
+    public Integer getPlannedExerciseOrder() { return hasPrescriptionSnapshot ? plannedExerciseOrder : workoutExercise == null ? null : workoutExercise.getExerciseOrder(); }
+    public Integer getPlannedSets() { return hasPrescriptionSnapshot ? plannedSets : workoutExercise == null ? null : workoutExercise.getSets(); }
+    public Integer getPlannedReps() { return hasPrescriptionSnapshot ? plannedReps : workoutExercise == null ? null : workoutExercise.getReps(); }
+    public Integer getPlannedRepsMax() { return hasPrescriptionSnapshot ? plannedRepsMax : workoutExercise == null ? null : workoutExercise.getRepsMax(); }
+    public Integer getPlannedDurationSeconds() { return hasPrescriptionSnapshot ? plannedDurationSeconds : workoutExercise == null ? null : workoutExercise.getTargetDurationSeconds(); }
+    public Integer getPlannedDurationMaxSeconds() { return hasPrescriptionSnapshot ? plannedDurationMaxSeconds : workoutExercise == null ? null : workoutExercise.getTargetDurationMaxSeconds(); }
+    public Integer getPlannedRirMin() { return hasPrescriptionSnapshot ? plannedRirMin : workoutExercise == null ? null : workoutExercise.getTargetRirMin(); }
+    public Integer getPlannedRirMax() { return hasPrescriptionSnapshot ? plannedRirMax : workoutExercise == null ? null : workoutExercise.getTargetRirMax(); }
+    public BigDecimal getPlannedDistanceMeters() { return hasPrescriptionSnapshot ? plannedDistanceMeters : workoutExercise == null ? null : workoutExercise.getTargetDistanceMeters(); }
+    public Integer getPlannedRestSeconds() { return hasPrescriptionSnapshot ? plannedRestSeconds : workoutExercise == null ? null : workoutExercise.getRestSeconds(); }
+
     @Column(name = "performed_sets")
     private Integer performedSets;
 
@@ -81,6 +116,19 @@ public class WorkoutSessionExercise extends BaseEntity {
         this.workoutExercise = workoutExercise;
         if (workoutExercise != null && workoutExercise.getCountingMode() != null)
             this.countingMode = workoutExercise.getCountingMode();
+        if (workoutExercise != null) {
+            this.hasPrescriptionSnapshot = true;
+            this.plannedExerciseOrder = workoutExercise.getExerciseOrder();
+            this.plannedSets = workoutExercise.getSets();
+            this.plannedReps = workoutExercise.getReps();
+            this.plannedRepsMax = workoutExercise.getRepsMax();
+            this.plannedDurationSeconds = workoutExercise.getTargetDurationSeconds();
+            this.plannedDurationMaxSeconds = workoutExercise.getTargetDurationMaxSeconds();
+            this.plannedRirMin = workoutExercise.getTargetRirMin();
+            this.plannedRirMax = workoutExercise.getTargetRirMax();
+            this.plannedDistanceMeters = workoutExercise.getTargetDistanceMeters();
+            this.plannedRestSeconds = workoutExercise.getRestSeconds();
+        }
         this.exerciseVariant = exerciseVariant;
         this.restSeconds = restSeconds == null ? 90 : restSeconds;
         this.completed = completed;

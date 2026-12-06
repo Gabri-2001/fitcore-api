@@ -11,6 +11,9 @@ import java.time.LocalDate;
 public class CreateWorkoutSessionRequest {
 
     private Long workoutDayId;
+    private Boolean supportsSessionCardio;
+
+    public boolean isSupportsSessionCardio() { return Boolean.TRUE.equals(supportsSessionCardio); }
 
     private com.gabri.fitcoreapi.workout.domain.WorkoutDayType trainingDayType;
     private Boolean trainingDayTypeManual;

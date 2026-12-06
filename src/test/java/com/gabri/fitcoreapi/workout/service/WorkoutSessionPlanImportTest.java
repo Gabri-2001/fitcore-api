@@ -110,8 +110,7 @@ class WorkoutSessionPlanImportTest {
         WorkoutSession session = new WorkoutSession(LocalDate.of(2026,11,21),
                 WorkoutSessionCategory.STRENGTH, WorkoutSessionIntensity.MODERATE, null, null, null);
         session.setWorkoutDay(day);
-        when(users.findById(7L)).thenReturn(Optional.of(user));
-        when(sessions.findByIdAndUser(44L,user)).thenReturn(Optional.of(session));
+        when(sessions.findOwnedForUpdate(44L,7L)).thenReturn(Optional.of(session));
         when(sessions.save(any(WorkoutSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
         assertSame(session, service.importPlannedExercises(7L,44L));
         assertEquals(1, session.getSessionExercises().size());
@@ -125,10 +124,81 @@ class WorkoutSessionPlanImportTest {
     void recoveryRejectsFreeSessions() {
         WorkoutSession session = new WorkoutSession(LocalDate.of(2026,11,21),
                 WorkoutSessionCategory.STRENGTH, WorkoutSessionIntensity.MODERATE, null, null, null);
-        when(users.findById(7L)).thenReturn(Optional.of(user));
-        when(sessions.findByIdAndUser(44L,user)).thenReturn(Optional.of(session));
+        when(sessions.findOwnedForUpdate(44L,7L)).thenReturn(Optional.of(session));
         assertThrows(BusinessRuleException.class, () -> service.importPlannedExercises(7L,44L));
         verify(sessions,never()).save(any());
+    }
+
+    private WorkoutDayCardioBlock cardio(int order) {
+        return new WorkoutDayCardioBlock(order, new CardioPrescription(CardioPrescription.Modality.WALK,
+                CardioPrescription.Phase.MAIN, CardioPrescription.Intensity.MODERATE, 600, 900, null), "Easy");
+    }
+
+    @Test
+    void importsMixedDayOnlyForCapableClientsAndSnapshotsStrengthTargets() {
+        var day = day(21L);
+        var exercise = planned("reps", 2, 2, 8, null, 90, "EXTERNAL_LOAD");
+        exercise.configureTargetExtensions(12, null, 3, 4);
+        day.addCardioBlock(cardio(1));
+        day.addWorkoutExercise(exercise);
+        day.addCardioBlock(cardio(3));
+        when(users.findById(7L)).thenReturn(Optional.of(user));
+        when(user.getId()).thenReturn(7L);
+        when(entityManager.find(WorkoutDay.class,21L)).thenReturn(day);
+        when(sessions.save(any(WorkoutSession.class))).thenAnswer(i -> i.getArgument(0));
+        assertThrows(BusinessRuleException.class, () -> service.createWorkoutSession(7L,21L,LocalDate.now(),
+                WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,null,null,null));
+        var result = service.createWorkoutSession(7L,21L,LocalDate.now(),
+                WorkoutSessionCategory.STRENGTH,WorkoutSessionIntensity.MODERATE,null,null,null,null,false,true);
+        assertEquals(List.of(1,3),result.getCardioBlocks().stream().map(WorkoutSessionCardioBlock::getBlockOrder).toList());
+        assertTrue(result.getCardioBlocks().stream().allMatch(b -> b.getActualElapsedSeconds()==null));
+        var snapshot = result.getSessionExercises().getFirst();
+        exercise.changeOrder(5);
+        exercise.updatePrescription(exercise.getExerciseVariant(),3,15,30);
+        assertEquals(2,snapshot.getPlannedExerciseOrder());
+        assertEquals(2,snapshot.getPlannedSets());
+        assertEquals(12,snapshot.getPlannedRepsMax());
+        assertEquals(4,snapshot.getPlannedRirMax());
+        assertEquals(90,snapshot.getPlannedRestSeconds());
+        assertNull(snapshot.getSetLogs().getFirst().getReps());
+    }
+
+    @Test
+    void recoversCardioOnlySessionAndRejectsDuplicateImport() {
+        var day = new WorkoutDay("Cardio",1,WorkoutDayType.CARDIO);
+        day.addCardioBlock(cardio(1));
+        var session = new WorkoutSession(LocalDate.now(),WorkoutSessionCategory.STRENGTH,
+                WorkoutSessionIntensity.MODERATE,15,null,null);
+        session.setWorkoutDay(day);
+        when(sessions.findOwnedForUpdate(44L,7L)).thenReturn(Optional.of(session));
+        when(sessions.save(any(WorkoutSession.class))).thenAnswer(i -> i.getArgument(0));
+        assertThrows(BusinessRuleException.class, () -> service.importPlannedExercises(7L,44L));
+        assertEquals(1,service.importPlannedExercises(7L,44L,true).getCardioBlocks().size());
+        assertTrue(session.getSessionExercises().isEmpty());
+        assertThrows(BusinessRuleException.class, () -> service.importPlannedExercises(7L,44L,true));
+    }
+
+    @Test
+    void recordsSameCardioBlockWithOwnerLockAndRejectsForeignBlockOrClosedSession() {
+        var session = new WorkoutSession(LocalDate.now(),WorkoutSessionCategory.STRENGTH,
+                WorkoutSessionIntensity.MODERATE,15,null,null);
+        var block = session.addCardioBlock(cardio(1));
+        ReflectionTestUtils.setField(block,"id",12L);
+        when(sessions.findOwnedForUpdate(44L,7L)).thenReturn(Optional.of(session));
+        var request = new com.gabri.fitcoreapi.workout.dto.RecordSessionCardioRequest(null,750,null,
+                new java.math.BigDecimal("4200"),null,null,null);
+        var result = service.recordCardio(7L,44L,12L,request);
+        assertEquals(new java.math.BigDecimal("20.16"),result.averageSpeedKmh());
+        assertEquals(new java.math.BigDecimal("179"),result.averagePaceSecondsPerKm());
+        assertEquals("ELAPSED",result.metricTimeBasis());
+        assertEquals(result,service.recordCardio(7L,44L,12L,request));
+        assertEquals(1,session.getCardioBlocks().size());
+        assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                () -> service.recordCardio(7L,44L,99L,request));
+        assertThrows(com.gabri.fitcoreapi.common.exception.ResourceNotFoundException.class,
+                () -> service.recordCardio(8L,44L,12L,request));
+        service.completeWorkoutSession(7L,44L);
+        assertThrows(BusinessRuleException.class, () -> service.recordCardio(7L,44L,12L,request));
     }
 
     @Test
