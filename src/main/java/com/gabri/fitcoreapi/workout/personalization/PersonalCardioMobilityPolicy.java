@@ -14,7 +14,7 @@ public final class PersonalCardioMobilityPolicy {
     private PersonalCardioMobilityPolicy(){}
     public static final String VERSION="personal-cardio-mobility-v1";
     public enum Issue { CARDIO_EXCLUSIONS_UNCONFIRMED, LEGACY_CARDIO_EXCLUSION_UNRESOLVED,
-        NO_ELIGIBLE_CARDIO, NO_ELIGIBLE_MOBILITY, MOBILITY_METADATA_REVIEW, TIME_FIT_PENDING }
+        NO_ELIGIBLE_CARDIO, NO_ELIGIBLE_MOBILITY, MOBILITY_METADATA_REVIEW, MOBILITY_FOCUS_EVIDENCE_LIMITED, TIME_FIT_PENDING }
     public record Block(Phase phase,Intensity intensity,int minSeconds,int maxSeconds,String instructions){
         public Block{Objects.requireNonNull(phase);Objects.requireNonNull(intensity);
             if(minSeconds<1||maxSeconds<minSeconds)throw new IllegalArgumentException("Invalid block");}
@@ -34,7 +34,7 @@ public final class PersonalCardioMobilityPolicy {
         }
     }
     public record MobilityOption(String variantCode,String exerciseCode,PersonalExerciseSelection.Fit focusFit,
-            int sets,Unit unit,int min,int max,CountingMode countingMode,int restSeconds,String instructions){
+            int sets,Unit unit,int min,int max,CountingMode countingMode,int restSeconds,String instructions,boolean focusEvidenceLimited){
         public TrainingPrescription prescription(){return new TrainingPrescription(sets,unit,min,max,countingMode,null,null,restSeconds);}
         public SessionDurationEstimator.ExerciseTiming timing(){
             return new SessionDurationEstimator.ExerciseTiming(sets,unit,min,max,countingMode,restSeconds,
@@ -52,6 +52,10 @@ public final class PersonalCardioMobilityPolicy {
         "thoracicRotationBodyweightSideLying",new MobilityRule(6,8,CountingMode.PER_SIDE,Laterality.UNILATERAL,"Movimiento suave y cómodo; completar ambos lados."),
         "hipRotation9090BodyweightSeated",new MobilityRule(6,8,CountingMode.PER_SIDE,Laterality.ALTERNATING,"Movimiento suave y cómodo; completar ambos lados."),
         "ankleDorsiflexionMobilityBodyweightWall",new MobilityRule(6,10,CountingMode.PER_SIDE,Laterality.UNILATERAL,"Apoyo estable; movimiento cómodo en ambos lados."));
+    static boolean matchesReviewedMobility(String code,ContractionType contraction,Laterality laterality,String unit){
+        var rule=MOBILITY.get(code);
+        return rule!=null&&contraction==ContractionType.DYNAMIC&&laterality==rule.laterality()&&Unit.REPETITIONS.name().equals(unit);
+    }
     public static Report inspect(PersonalPlanningContext ctx,PersonalExerciseSelection.Report pool,PersonalCardioSelection.Report cardioPool){
         if(!PersonalPlanningReadiness.inspect(ctx).inputReady())throw new IllegalArgumentException("Complete planning context required");
         Objects.requireNonNull(pool);Objects.requireNonNull(cardioPool);
@@ -83,14 +87,14 @@ public final class PersonalCardioMobilityPolicy {
                     c.focusFit()==PersonalExerciseSelection.Fit.OUTSIDE||c.requirements()==null||
                     !ctx.inventory().containsAll(c.requirements())||ctx.excludedVariantCodes().contains(c.code()))continue;
             var rule=MOBILITY.get(c.code());
-            if(rule==null||c.contraction()!=ContractionType.DYNAMIC||c.laterality()!=rule.laterality()||
-                    !Unit.REPETITIONS.name().equals(c.defaultUnit())){
+            if(!matchesReviewedMobility(c.code(),c.contraction(),c.laterality(),c.defaultUnit())){
                 review.add(c.code());continue;
             }
             mobility.add(new MobilityOption(c.code(),c.exerciseCode(),c.focusFit(),1,Unit.REPETITIONS,rule.min(),rule.max(),
-                    rule.mode(),30,rule.instructions()));
+                    rule.mode(),30,rule.instructions(),c.reasons().contains(PersonalExerciseSelection.Reason.FOCUS_EVIDENCE_UNCERTAIN)));
         }
         if(!review.isEmpty())issues.add(Issue.MOBILITY_METADATA_REVIEW);
+        if(mobility.stream().anyMatch(MobilityOption::focusEvidenceLimited))issues.add(Issue.MOBILITY_FOCUS_EVIDENCE_LIMITED);
         if(mobility.isEmpty())issues.add(Issue.NO_ELIGIBLE_MOBILITY);
         cardio.sort(Comparator.comparing(CardioOption::modality));
         mobility.sort(Comparator.comparing(MobilityOption::variantCode));

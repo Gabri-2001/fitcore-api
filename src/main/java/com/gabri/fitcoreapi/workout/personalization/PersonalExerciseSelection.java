@@ -11,7 +11,7 @@ import java.util.*;
 /** Deterministic candidate eligibility and ordering, not a prescription or a claim of optimality. */
 public final class PersonalExerciseSelection {
     private PersonalExerciseSelection(){}
-    public static final String POLICY_VERSION="personal-exercise-selection-v2";
+    public static final String POLICY_VERSION="personal-exercise-selection-v3";
     public static final String REQUIREMENTS_VERSION=PersonalCandidateRequirements.VERSION;
     public enum Status { ELIGIBLE, REVIEW_REQUIRED, BLOCKED, UNAUDITED }
     public enum Fit { MAIN, SUPPORT, OUTSIDE }
@@ -103,9 +103,14 @@ public final class PersonalExerciseSelection {
         }
         boolean hard=reasons.stream().anyMatch(r->switch(r){
             case INACTIVE,USER_EXCLUDED,MISSING_CAPABILITIES,NOT_RECOMMENDED,OUTSIDE_FOCUS->true;default->false;});
+        // V38 mobility has deliberately LOW focus evidence and no strength activation claims.
+        // Only the exact V50 mobility definitions may enter an internal movement option with this warning.
+        boolean limitedMobility=v.category()==ExerciseCategory.MOBILITY&&v.focusEvidence()==EvidenceLevel.LOW
+                &&PersonalCardioMobilityPolicy.matchesReviewedMobility(v.code(),v.contraction(),v.laterality(),v.defaultUnit());
         boolean review=reasons.stream().anyMatch(r->switch(r){
             case CAUTION_FLAG,TECHNIQUE_DEPENDENT,PRIMARY_MAPPING_MISSING,PRIMARY_EVIDENCE_UNCERTAIN,
-                    FOCUS_EVIDENCE_UNCERTAIN,TECHNICAL_METADATA_MISSING,EXPERIENCE_POLICY_REVIEW->true;default->false;});
+                    TECHNICAL_METADATA_MISSING,EXPERIENCE_POLICY_REVIEW->true;
+            case FOCUS_EVIDENCE_UNCERTAIN->!limitedMobility;default->false;});
         var status=unaudited?Status.UNAUDITED:hard?Status.BLOCKED:review?Status.REVIEW_REQUIRED:Status.ELIGIBLE;
         var technique=unaudited?Technique.UNKNOWN:
                 v.caution()||v.practicality()==Practicality.TECHNIQUE_DEPENDENT||v.practicality()==Practicality.NOT_RECOMMENDED

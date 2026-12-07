@@ -2945,7 +2945,9 @@ class FlywayPostgresIntegrationTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.mixedStructures.comparisons[0].cardioDays").value(2))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
                 .andReturn().getResponse().getContentAsString();
-        assertEquals(4,weeklyJson.readTree(modalityResponse).get("modalities").get("mobility").size());
+        var mobilityOptions=weeklyJson.readTree(modalityResponse).get("modalities").get("mobility");
+        assertEquals(4,mobilityOptions.size());
+        for(var option:mobilityOptions)org.junit.jupiter.api.Assertions.assertTrue(option.get("focusEvidenceLimited").asBoolean());
         templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(modalityRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
                 .header("Authorization",bearer).contentType("application/json").content(cardioBody))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());

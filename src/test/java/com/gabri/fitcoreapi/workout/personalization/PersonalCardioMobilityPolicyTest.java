@@ -70,6 +70,26 @@ class PersonalCardioMobilityPolicyTest {
         var b=r.mobility().getLast();assertEquals(CountingMode.PER_SIDE,b.countingMode());
         assertNull(b.prescription().getTargetRirMin());assertEquals(24,SessionDurationEstimator.estimate(List.of(b.timing()),List.of(),0).seconds().min());
     }
+    @Test void limitedEvidenceExceptionIsOnlyForExactReviewedMobilityMetadata(){
+        var c=context(ProgramGoal.MOBILITY,1,Set.of(1),Set.of());
+        var v=mobility("shoulderArmCirclesBodyweightStanding",Laterality.BILATERAL);
+        var low=new PersonalExerciseSelection.Variant(v.code(),v.name(),v.exerciseCode(),v.category(),v.pattern(),
+                v.contraction(),v.laterality(),v.defaultUnit(),true,false,Practicality.COMMON,EvidenceLevel.LOW,v.requirements(),List.of());
+        var r=options(c,List.of(low),Set.of(),List.of());
+        assertEquals(1,r.mobility().size());assertTrue(r.mobility().getFirst().focusEvidenceLimited());
+        assertTrue(r.issues().contains(PersonalCardioMobilityPolicy.Issue.MOBILITY_FOCUS_EVIDENCE_LIMITED));
+        var wrong=new PersonalExerciseSelection.Variant(v.code(),v.name(),v.exerciseCode(),v.category(),v.pattern(),
+                v.contraction(),Laterality.UNILATERAL,v.defaultUnit(),true,false,Practicality.COMMON,EvidenceLevel.LOW,v.requirements(),List.of());
+        assertTrue(options(c,List.of(wrong),Set.of(),List.of()).mobility().isEmpty());
+        var caution=new PersonalExerciseSelection.Variant(v.code(),v.name(),v.exerciseCode(),v.category(),v.pattern(),
+                v.contraction(),v.laterality(),v.defaultUnit(),true,true,Practicality.COMMON,EvidenceLevel.LOW,v.requirements(),List.of());
+        assertTrue(options(c,List.of(caution),Set.of(),List.of()).mobility().isEmpty());
+        var strength=squat();
+        var lowStrength=new PersonalExerciseSelection.Variant(strength.code(),strength.name(),strength.exerciseCode(),strength.category(),strength.pattern(),
+                strength.contraction(),strength.laterality(),strength.defaultUnit(),true,false,Practicality.COMMON,EvidenceLevel.LOW,strength.requirements(),strength.activations());
+        var h=context(ProgramGoal.HYPERTROPHY,1,Set.of(1),Set.of());
+        assertTrue(PersonalExerciseSelection.select(h,List.of(lowStrength)).rankedCandidates().isEmpty());
+    }
     @Test void pureAerobicAndMobilitySkeletonsRespectAvailability(){
         var c=context(ProgramGoal.AEROBIC_ENDURANCE,2,Set.of(1,7),Set.of());var a=mixed(c,List.of(),Set.of());
         var row=a.comparisons().getFirst();assertEquals(PersonalMixedStructurePolicy.Family.AEROBIC_ONLY,row.family());
