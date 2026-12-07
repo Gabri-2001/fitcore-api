@@ -2955,6 +2955,25 @@ class FlywayPostgresIntegrationTest {
                 .header("Authorization",bearer).contentType("application/json").content("{}"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.modalities").doesNotExist());
+        var timeRoute=route.replace("/exercise-candidates","/time-fit");
+        var timeBody=weeklyJson.writeValueAsString(java.util.Map.of("context",weeklyJson.readTree(cardioBody),"family","AEROBIC_ONLY",
+                "days",java.util.List.of(java.util.Map.of("position",1,"resistance",java.util.List.of(),"mobility",java.util.List.of(),"cardio","STATIONARY_BIKE"),
+                        java.util.Map.of("position",4,"resistance",java.util.List.of(),"mobility",java.util.List.of(),"cardio","STATIONARY_BIKE"))));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(timeRoute)
+                .header("Authorization",bearer).contentType("application/json").content(timeBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.timeFit.weeklySeconds.min").value(2400))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.timeFit.weeklySeconds.max").value(3000))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.timeFit.days.length()").value(2))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.timeFit.withinEstimatedLimits").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.timeFit.fullPlanValidated").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(timeRoute)
+                .header("Authorization",bearer).contentType("application/json").content(timeBody.replace("STATIONARY_BIKE","WALK")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(timeRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(timeBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
         assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
     }
 }
