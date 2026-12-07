@@ -2974,6 +2974,48 @@ class FlywayPostgresIntegrationTest {
         templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(timeRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
                 .header("Authorization",bearer).contentType("application/json").content(timeBody))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        var prepareRoute=route.replace("/exercise-candidates","/prepare-generation");
+        var previewRoute=route.replace("/exercise-candidates","/preview-proposal");
+        var preparedResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(prepareRoute)
+                .header("Authorization",bearer).contentType("application/json").content(cardioBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForExplicitDraft").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.automaticAllocationAvailable").value(false))
+                .andReturn().getResponse().getContentAsString();
+        var prepared=weeklyJson.readTree(preparedResponse);
+        var fingerprint=prepared.get("provenance").get("inputFingerprint").asText();
+        org.junit.jupiter.api.Assertions.assertTrue(fingerprint.matches("[0-9a-f]{64}"));
+        var previewBody=(com.fasterxml.jackson.databind.node.ObjectNode)weeklyJson.readTree(timeBody);
+        previewBody.put("expectedInputFingerprint",fingerprint);
+        var previewResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(previewRoute)
+                .header("Authorization",bearer).contentType("application/json").content(previewBody.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.origin").value("EXPLICIT_SELECTION"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.state").value("DRAFT_REQUIRES_VALIDATION"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.days.length()").value(7))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.days[0].cardio[0].phase").value("WARM_UP"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.days[0].cardio[1].minSeconds").value(600))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.days[1].dayType").value("REST"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.fullPlanValidated").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.draft.canActivate").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
+                .andReturn().getResponse().getContentAsString();
+        var repeat=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(previewRoute)
+                .header("Authorization",bearer).contentType("application/json").content(previewBody.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(weeklyJson.readTree(previewResponse),weeklyJson.readTree(repeat));
+        var changed=previewBody.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode)changed.get("context")).putArray("cardioExcludedModalities");
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(previewRoute)
+                .header("Authorization",bearer).contentType("application/json").content(changed.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(previewRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(previewBody.toString()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(prepareRoute)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.readyForExplicitDraft").value(false));
         assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
     }
 }

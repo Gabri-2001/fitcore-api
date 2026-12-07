@@ -21,7 +21,18 @@ public class PersonalPlanningContextController {
     private final PersonalWeeklyStructureService structures;
     private final PersonalCardioMobilityService modalities;
     private final PersonalTimeFitService timeFit;
-    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises,PersonalVolumeService volume,PersonalPrescriptionService prescriptions,PersonalWeeklyStructureService structures,PersonalCardioMobilityService modalities,PersonalTimeFitService timeFit){this.service=service;this.exercises=exercises;this.volume=volume;this.prescriptions=prescriptions;this.structures=structures;this.modalities=modalities;this.timeFit=timeFit;}
+    private final PersonalProposalService proposals;
+    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises,PersonalVolumeService volume,PersonalPrescriptionService prescriptions,PersonalWeeklyStructureService structures,PersonalCardioMobilityService modalities,PersonalTimeFitService timeFit,PersonalProposalService proposals){this.service=service;this.exercises=exercises;this.volume=volume;this.prescriptions=prescriptions;this.structures=structures;this.modalities=modalities;this.timeFit=timeFit;this.proposals=proposals;}
+    @PostMapping("/prepare-generation")
+    @Operation(summary="Prepare current versioned inputs for explicit proposal preview; no generation or writes")
+    public PersonalProposalService.Prepared prepareGeneration(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
+        return proposals.prepare(userId,request);
+    }
+    @PostMapping("/preview-proposal")
+    @Operation(summary="Materialize an explicit detached draft from current prepared inputs; no activation or writes")
+    public PersonalProposalService.Preview previewProposal(@PathVariable Long userId,@RequestBody PersonalProposalService.PreviewRequest request){
+        return proposals.preview(userId,request);
+    }
     @PostMapping("/time-fit")
     @Operation(summary="Check explicit canonical activity selections against daily and weekly time limits; no plan writes")
     public PersonalTimeFitService.Result timeFit(@PathVariable Long userId,@RequestBody PersonalTimeFitService.Request request){
