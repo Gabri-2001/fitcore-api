@@ -88,6 +88,24 @@ class WorkoutSessionControllerTest {
     }
 
     @Test
+    void optsIntoCardioAwareImportAndValidatesActualDuration() throws Exception {
+        var session = new WorkoutSession(LocalDate.of(2026,12,6),WorkoutSessionCategory.STRENGTH,
+                WorkoutSessionIntensity.MODERATE,null,null,null);
+        ReflectionTestUtils.setField(session,"id",40L);
+        when(workoutSessionService.createWorkoutSession(any(),any(),any(),any(),any(),any(),any(),any(),any(),
+                org.mockito.ArgumentMatchers.eq(false),org.mockito.ArgumentMatchers.eq(true))).thenReturn(session);
+        mockMvc.perform(post("/api/users/1/workout-sessions").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"workoutDayId":5,"sessionDate":"2026-12-06","sessionCategory":"STRENGTH",
+                         "sessionIntensity":"MODERATE","supportsSessionCardio":true}
+                        """)).andExpect(status().isCreated());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                "/api/users/1/workout-sessions/40/cardio-blocks/12/result")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"actualElapsedSeconds\":0}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("Should return workout sessions")
     void shouldReturnWorkoutSessions() throws Exception {
         WorkoutSession workoutSession = new WorkoutSession(
@@ -137,5 +155,27 @@ class WorkoutSessionControllerTest {
                 .andExpect(jsonPath("$[0].id").value(40))
                 .andExpect(jsonPath("$[0].sessionDate").value("2026-04-25"))
                 .andExpect(jsonPath("$[0].sessionCategory").value("STRENGTH"));
+    }
+
+    @Test
+    void optsIntoCircuitAwareImportAndValidatesCircuitResult() throws Exception {
+        var session = new WorkoutSession(LocalDate.of(2026,12,6),WorkoutSessionCategory.STRENGTH,
+                WorkoutSessionIntensity.MODERATE,30,null,null);
+        ReflectionTestUtils.setField(session,"id",40L);
+        when(workoutSessionService.createWorkoutSession(any(),any(),any(),any(),any(),any(),any(),any(),any(),
+                org.mockito.ArgumentMatchers.eq(false),org.mockito.ArgumentMatchers.eq(true),
+                org.mockito.ArgumentMatchers.eq(true))).thenReturn(session);
+        mockMvc.perform(post("/api/users/1/workout-sessions").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"workoutDayId":5,"sessionDate":"2026-12-06","sessionCategory":"STRENGTH",
+                         "sessionIntensity":"MODERATE","supportsSessionCardio":true,"supportsSessionCircuits":true}
+                        """)).andExpect(status().isCreated());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                "/api/users/1/workout-sessions/40/circuits/12/rounds/1/stations/1/result")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"rir\":11}"))
+                .andExpect(status().isBadRequest());
+        when(workoutSessionService.listCircuits(1L,40L)).thenReturn(List.of());
+        mockMvc.perform(get("/api/users/1/workout-sessions/40/circuits"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
     }
 }

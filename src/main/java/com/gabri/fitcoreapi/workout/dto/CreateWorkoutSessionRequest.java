@@ -11,6 +11,14 @@ import java.time.LocalDate;
 public class CreateWorkoutSessionRequest {
 
     private Long workoutDayId;
+    private Boolean supportsSessionCardio;
+    private Boolean supportsSessionCircuits;
+    public boolean isSupportsSessionCircuits() { return Boolean.TRUE.equals(supportsSessionCircuits); }
+
+    public boolean isSupportsSessionCardio() { return Boolean.TRUE.equals(supportsSessionCardio); }
+
+    private com.gabri.fitcoreapi.workout.domain.WorkoutDayType trainingDayType;
+    private Boolean trainingDayTypeManual;
 
     @NotNull(message = "{validation.workoutSession.sessionDate.required}")
     private LocalDate sessionDate;
@@ -29,6 +37,12 @@ public class CreateWorkoutSessionRequest {
 
     public CreateWorkoutSessionRequest() {
     }
+
+    public com.gabri.fitcoreapi.workout.domain.WorkoutDayType getTrainingDayType() {
+        return trainingDayType;
+    }
+
+    public boolean isTrainingDayTypeManual() { return Boolean.TRUE.equals(trainingDayTypeManual); }
 
     public Long getWorkoutDayId() {
         return workoutDayId;

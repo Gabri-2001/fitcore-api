@@ -1,0 +1,11 @@
+# FitCore V43 — Persisted cardio plan foundation
+
+Phase 4C1. Correct V42 regressions: the actual workout_days database check still allowed nine of the thirteen Java enum values; expand it via a new migration, never edit applied migrations. Explicitly stub TOTAL in the existing statistics test so Mockito does not invent a counting-mode value.
+
+Saved days now have cardioBlocks separate from exercises, reusing CardioPrescription. Each block contains modality, phase, intensity, duration range, optional distance and instructions. Exercise order and blockOrder share a positive consecutive sequence for mixed/cardio days. SQL enforces block uniqueness; Java checks combined order and rejects cardio on REST. Legacy exercise-only payloads remain valid. API accepts and returns cardioBlocks; plans are versioned, duplicate copies the prescription. When revising a plan that already contains cardio, require explicit cardioBlocks on every submitted day to reject silent loss by legacy editors. Explicit empty lists allow deliberate removal. Existing exercise-only reorder endpoint rejects days containing cardio because it cannot represent shared ordering.
+
+No executed endurance activity is created by planning. Session import explicitly rejects days containing planned cardio until actual session blocks and their editor are implemented. The current plan editor does NOT yet author or display cardio blocks; this backend contract must not be presented as an end-user-ready feature. Its save request will be rejected for plans already containing cardio, protecting saved values. Do not seed/import cardio templates or activate UI until the next phase. Next: unified ordered editor, classification and duration estimates, session snapshot and actual activity recording, completed/cancelled state and ownership checks. Circuits remain separate.
+ 
+Example cardioBlocks item: {"blockOrder":1,"modality":"WALK","phase":"MAIN","intensity":"MODERATE","durationMinSeconds":600,"durationMaxSeconds":1200,"targetDistanceMeters":null,"instructions":"Conversational pace"}.
+ 
+Tests: all day enums in real PostgreSQL, mixed persistence and reload, no endurance writes, plan creation/duplication, old-client revision rejection. CI and browser verification remain necessary.

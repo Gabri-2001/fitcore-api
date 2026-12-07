@@ -15,6 +15,9 @@ public class WorkoutPlanResponse {
     private boolean active;
     private LocalDate startDate;
     private LocalDate endDate;
+    private String sourceWeekTemplateCode;
+    private Integer sourceWeekTemplateVersion;
+    private LocalDate cycleAnchorDate;
 
     public WorkoutPlanResponse(
             Long id,
@@ -37,7 +40,7 @@ public class WorkoutPlanResponse {
     }
 
     public static WorkoutPlanResponse from(WorkoutPlan workoutPlan) {
-        return new WorkoutPlanResponse(
+        var response = new WorkoutPlanResponse(
                 workoutPlan.getId(),
                 workoutPlan.getPlanGroupId(),
                 workoutPlan.getName(),
@@ -47,7 +50,15 @@ public class WorkoutPlanResponse {
                 workoutPlan.getStartDate(),
                 workoutPlan.getEndDate()
         );
+        response.sourceWeekTemplateCode=workoutPlan.getSourceWeekTemplateCode();
+        response.sourceWeekTemplateVersion=workoutPlan.getSourceWeekTemplateVersion();
+        response.cycleAnchorDate=workoutPlan.getCycleAnchorDate();
+        return response;
     }
+
+    public String getSourceWeekTemplateCode(){return sourceWeekTemplateCode;}
+    public Integer getSourceWeekTemplateVersion(){return sourceWeekTemplateVersion;}
+    public LocalDate getCycleAnchorDate(){return cycleAnchorDate;}
 
     public Long getId() {
         return id;

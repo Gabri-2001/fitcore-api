@@ -1,0 +1,189 @@
+[
+  {
+    "name": "empty",
+    "exercises": [],
+    "cardio": [],
+    "circuitRest": 0,
+    "expected": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "fixed",
+    "exercises": [
+      {
+        "sets": 3,
+        "unit": "REPETITIONS",
+        "min": 10,
+        "max": 10,
+        "countingMode": "TOTAL",
+        "restSeconds": 90,
+        "pattern": "HORIZONTAL_PUSH"
+      }
+    ],
+    "cardio": [],
+    "circuitRest": 0,
+    "expected": [
+      240,
+      300,
+      0,
+      2,
+      1
+    ]
+  },
+  {
+    "name": "paired and timed",
+    "exercises": [
+      {
+        "sets": 2,
+        "unit": "REPETITIONS",
+        "min": 8,
+        "max": 12,
+        "countingMode": "PER_SIDE",
+        "restSeconds": 90,
+        "pattern": "HORIZONTAL_PULL"
+      },
+      {
+        "sets": 2,
+        "unit": "SECONDS",
+        "min": 15,
+        "max": 20,
+        "countingMode": "PER_SIDE",
+        "restSeconds": 0,
+        "pattern": "ANTI_LATERAL_FLEXION"
+      }
+    ],
+    "cardio": [],
+    "circuitRest": 0,
+    "expected": [
+      304,
+      542,
+      1,
+      1,
+      2
+    ]
+  },
+  {
+    "name": "off all categories",
+    "exercises": [
+      {
+        "sets": 2,
+        "unit": "REPETITIONS",
+        "min": 10,
+        "max": 10,
+        "countingMode": "TOTAL",
+        "restSeconds": 0,
+        "pattern": "SQUAT"
+      },
+      {
+        "sets": 2,
+        "unit": "REPETITIONS",
+        "min": 10,
+        "max": 10,
+        "countingMode": "TOTAL",
+        "restSeconds": 0,
+        "pattern": "ELBOW_FLEXION"
+      },
+      {
+        "sets": 2,
+        "unit": "REPETITIONS",
+        "min": 10,
+        "max": 10,
+        "countingMode": "TOTAL",
+        "restSeconds": 0,
+        "pattern": "HIP_ROTATION"
+      }
+    ],
+    "cardio": [],
+    "circuitRest": 0,
+    "expected": [
+      390,
+      840,
+      3,
+      0,
+      3
+    ]
+  },
+  {
+    "name": "circuit and cardio",
+    "exercises": [
+      {
+        "sets": 2,
+        "unit": "REPETITIONS",
+        "min": 8,
+        "max": 10,
+        "countingMode": "TOTAL",
+        "restSeconds": 0,
+        "pattern": "SQUAT",
+        "circuitKey": 1
+      },
+      {
+        "sets": 2,
+        "unit": "SECONDS",
+        "min": 20,
+        "max": 30,
+        "countingMode": "PER_SIDE",
+        "restSeconds": 0,
+        "pattern": "ANTI_EXTENSION",
+        "circuitKey": 1
+      },
+      {
+        "sets": 2,
+        "unit": "REPETITIONS",
+        "min": 10,
+        "max": 12,
+        "countingMode": "TOTAL",
+        "restSeconds": 60,
+        "pattern": "HORIZONTAL_PULL"
+      }
+    ],
+    "cardio": [
+      {
+        "minSeconds": 300,
+        "maxSeconds": 300
+      },
+      {
+        "minSeconds": 600,
+        "maxSeconds": 900
+      }
+    ],
+    "circuitRest": 240,
+    "expected": [
+      1382,
+      1856,
+      0,
+      1,
+      2
+    ]
+  },
+  {
+    "name": "only cardio",
+    "exercises": [],
+    "cardio": [
+      {
+        "minSeconds": 300,
+        "maxSeconds": 300
+      },
+      {
+        "minSeconds": 600,
+        "maxSeconds": 1200
+      },
+      {
+        "minSeconds": 300,
+        "maxSeconds": 300
+      }
+    ],
+    "circuitRest": 0,
+    "expected": [
+      1200,
+      1800,
+      0,
+      0,
+      0
+    ]
+  }
+]

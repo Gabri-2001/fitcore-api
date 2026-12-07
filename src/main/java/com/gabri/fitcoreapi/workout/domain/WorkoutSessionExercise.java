@@ -31,11 +31,62 @@ public class WorkoutSessionExercise extends BaseEntity {
     @JoinColumn(name = "exercise_variant_id", nullable = false)
     private ExerciseVariant exerciseVariant;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "workout_session_circuit_id")
+    private WorkoutSessionCircuit circuit;
+
     @Column(nullable = false)
     private boolean completed;
 
     @Column(name = "rest_seconds", nullable = false)
     private Integer restSeconds;
+
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "counting_mode", length = 24, nullable = false)
+    private TrainingPrescription.CountingMode countingMode = TrainingPrescription.CountingMode.TOTAL;
+    public TrainingPrescription.CountingMode getCountingMode() { return countingMode; }
+
+    @Column(name = "has_prescription_snapshot", nullable = false)
+    private boolean hasPrescriptionSnapshot;
+
+    @Column(name = "snapshot_exercise_order")
+    private Integer plannedExerciseOrder;
+    @Column(name = "snapshot_sets")
+    private Integer plannedSets;
+    @Column(name = "snapshot_reps")
+    private Integer plannedReps;
+    @Column(name = "snapshot_reps_max")
+    private Integer plannedRepsMax;
+    @Column(name = "snapshot_duration_seconds")
+    private Integer plannedDurationSeconds;
+    @Column(name = "snapshot_duration_max_seconds")
+    private Integer plannedDurationMaxSeconds;
+    @Column(name = "snapshot_rir_min")
+    private Integer plannedRirMin;
+    @Column(name = "snapshot_rir_max")
+    private Integer plannedRirMax;
+    @Column(name = "snapshot_distance_meters", precision = 12, scale = 2)
+    private BigDecimal plannedDistanceMeters;
+    @Column(name = "snapshot_rest_seconds")
+    private Integer plannedRestSeconds;
+
+    @Column(name="snapshot_execution_instructions",length=1000)
+    private String plannedExecutionInstructions;
+    @Column(name="snapshot_requirement_notes",length=500)
+    private String plannedRequirementNotes;
+    public String getPlannedExecutionInstructions(){return plannedExecutionInstructions;}
+    public String getPlannedRequirementNotes(){return plannedRequirementNotes;}
+
+    public Integer getPlannedExerciseOrder() { return hasPrescriptionSnapshot ? plannedExerciseOrder : workoutExercise == null ? null : workoutExercise.getExerciseOrder(); }
+    public Integer getPlannedSets() { return hasPrescriptionSnapshot ? plannedSets : workoutExercise == null ? null : workoutExercise.getSets(); }
+    public Integer getPlannedReps() { return hasPrescriptionSnapshot ? plannedReps : workoutExercise == null ? null : workoutExercise.getReps(); }
+    public Integer getPlannedRepsMax() { return hasPrescriptionSnapshot ? plannedRepsMax : workoutExercise == null ? null : workoutExercise.getRepsMax(); }
+    public Integer getPlannedDurationSeconds() { return hasPrescriptionSnapshot ? plannedDurationSeconds : workoutExercise == null ? null : workoutExercise.getTargetDurationSeconds(); }
+    public Integer getPlannedDurationMaxSeconds() { return hasPrescriptionSnapshot ? plannedDurationMaxSeconds : workoutExercise == null ? null : workoutExercise.getTargetDurationMaxSeconds(); }
+    public Integer getPlannedRirMin() { return hasPrescriptionSnapshot ? plannedRirMin : workoutExercise == null ? null : workoutExercise.getTargetRirMin(); }
+    public Integer getPlannedRirMax() { return hasPrescriptionSnapshot ? plannedRirMax : workoutExercise == null ? null : workoutExercise.getTargetRirMax(); }
+    public BigDecimal getPlannedDistanceMeters() { return hasPrescriptionSnapshot ? plannedDistanceMeters : workoutExercise == null ? null : workoutExercise.getTargetDistanceMeters(); }
+    public Integer getPlannedRestSeconds() { return hasPrescriptionSnapshot ? plannedRestSeconds : workoutExercise == null ? null : workoutExercise.getRestSeconds(); }
 
     @Column(name = "performed_sets")
     private Integer performedSets;
@@ -74,6 +125,23 @@ public class WorkoutSessionExercise extends BaseEntity {
             String notes
     ) {
         this.workoutExercise = workoutExercise;
+        if (workoutExercise != null && workoutExercise.getCountingMode() != null)
+            this.countingMode = workoutExercise.getCountingMode();
+        if (workoutExercise != null) {
+            this.hasPrescriptionSnapshot = true;
+            this.plannedExerciseOrder = workoutExercise.getExerciseOrder();
+            this.plannedSets = workoutExercise.getSets();
+            this.plannedReps = workoutExercise.getReps();
+            this.plannedRepsMax = workoutExercise.getRepsMax();
+            this.plannedDurationSeconds = workoutExercise.getTargetDurationSeconds();
+            this.plannedDurationMaxSeconds = workoutExercise.getTargetDurationMaxSeconds();
+            this.plannedRirMin = workoutExercise.getTargetRirMin();
+            this.plannedRirMax = workoutExercise.getTargetRirMax();
+            this.plannedDistanceMeters = workoutExercise.getTargetDistanceMeters();
+            this.plannedRestSeconds = workoutExercise.getRestSeconds();
+            this.plannedExecutionInstructions=workoutExercise.getExecutionInstructions();
+            this.plannedRequirementNotes=workoutExercise.getRequirementNotes();
+        }
         this.exerciseVariant = exerciseVariant;
         this.restSeconds = restSeconds == null ? 90 : restSeconds;
         this.completed = completed;
@@ -84,6 +152,27 @@ public class WorkoutSessionExercise extends BaseEntity {
         this.estimatedCaloriesBurned = estimatedCaloriesBurned;
         this.notes = notes;
     }
+
+    static WorkoutSessionExercise circuitStation(WorkoutExercise planned, WorkoutSessionCircuit circuit) {
+        java.util.Objects.requireNonNull(planned.getExerciseVariant(), "Circuit station needs a variant");
+        CircuitRules.validateStation(planned.getSets(),planned.getRestSeconds());
+        if (!circuit.contains(planned.getExerciseOrder()))
+            throw new IllegalArgumentException("Station outside circuit");
+        var station = new WorkoutSessionExercise(planned,planned.getExerciseVariant(),0,
+                false,0,0,null,null,null,null);
+        station.circuit = circuit;
+        station.plannedSets = circuit.getRounds();
+        String mode = "BODYWEIGHT".equals(planned.getExerciseVariant().getResistanceSource())
+                ? "BODYWEIGHT" : "EXTERNAL_LOAD";
+        for (int round=1; round<=circuit.getRounds(); round++) {
+            var log = new ExerciseSetLog(station,round,null,null,null,null,false,null);
+            log.updateMetrics(null,null,null,null,mode);
+            station.addSetLog(log);
+        }
+        return station;
+    }
+
+    public WorkoutSessionCircuit getCircuit() { return circuit; }
 
     public void setWorkoutSession(WorkoutSession workoutSession) {
         this.workoutSession = workoutSession;
@@ -120,6 +209,8 @@ public class WorkoutSessionExercise extends BaseEntity {
     }
 
     public void updateRestSeconds(Integer restSeconds) {
+        if (circuit != null && !Integer.valueOf(0).equals(restSeconds))
+            throw new IllegalArgumentException("Circuit stations use circuit-owned rest");
         if (restSeconds == null || restSeconds < 0 || restSeconds > 3600) {
             throw new IllegalArgumentException("Rest duration must be between 0 and 3600 seconds");
         }
@@ -178,10 +269,16 @@ public class WorkoutSessionExercise extends BaseEntity {
         }
         List<ExerciseSetLog> completedLogs = setLogs.stream().filter(ExerciseSetLog::isCompleted).toList();
         performedSets = completedLogs.size();
-        performedReps = completedLogs.stream().map(ExerciseSetLog::getReps)
-                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).sum();
-        performedWeightKg = completedLogs.stream().map(ExerciseSetLog::getWeight)
-                .filter(java.util.Objects::nonNull).max(BigDecimal::compareTo).orElse(null);
+        boolean hasReps = completedLogs.stream().anyMatch(log -> log.getReps() != null);
+        performedReps = hasReps ? completedLogs.stream().filter(log -> log.getReps() != null)
+                .mapToInt(log -> Math.toIntExact(log.totalRepetitions())).sum() : null;
+        // Do not show historical bodyweight kg (or lastre) as external load.
+        performedWeightKg = completedLogs.stream()
+                .filter(log -> "EXTERNAL_LOAD".equals(log.getLoadMode())
+                        && (exerciseVariant == null ||
+                            !"BODYWEIGHT".equals(exerciseVariant.getResistanceSource())))
+                .map(ExerciseSetLog::getWeight).filter(java.util.Objects::nonNull)
+                .max(BigDecimal::compareTo).orElse(null);
         completed = !completedLogs.isEmpty() && completedLogs.size() == setLogs.size();
     }
 }

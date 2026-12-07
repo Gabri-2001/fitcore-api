@@ -11,6 +11,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -42,6 +43,13 @@ public class WorkoutSession extends BaseEntity {
     @Column(name = "session_intensity", nullable = false, length = 40)
     private WorkoutSessionIntensity sessionIntensity;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "training_day_type", length = 40)
+    private WorkoutDayType trainingDayType;
+
+    @Column(name = "training_day_type_manual", nullable = false)
+    private boolean trainingDayTypeManual = false;
+
     @Column(name = "duration_minutes")
     private Integer durationMinutes;
 
@@ -60,6 +68,40 @@ public class WorkoutSession extends BaseEntity {
 
     @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<WorkoutSessionExercise> sessionExercises = new ArrayList<>();
+
+    @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("blockOrder ASC")
+    private List<WorkoutSessionCardioBlock> cardioBlocks = new ArrayList<>();
+
+    @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("firstExerciseOrder ASC")
+    private List<WorkoutSessionCircuit> circuits = new ArrayList<>();
+
+    /** A circuit is copied from the linked day once. No measured values are initialized. */
+    public WorkoutSessionCircuit addCircuit(WorkoutDayCircuit planned) {
+        requireInProgress();
+        if (workoutDay == null || !workoutDay.getCircuits().contains(planned))
+            throw new IllegalArgumentException("Circuit must belong to the linked workout day");
+        var block = workoutDay.getExecutionBlocks().stream()
+                .filter(b -> b.circuit() == planned).findFirst().orElseThrow();
+        if (circuits.stream().anyMatch(c -> c.getFirstExerciseOrder() <= planned.getLastExerciseOrder()
+                && c.getLastExerciseOrder() >= planned.getFirstExerciseOrder()) ||
+                sessionExercises.stream().anyMatch(e -> e.getPlannedExerciseOrder() != null
+                        && planned.contains(e.getPlannedExerciseOrder())) ||
+                cardioBlocks.stream().anyMatch(c -> planned.contains(c.getBlockOrder())))
+            throw new IllegalArgumentException("Circuit positions already imported");
+        var circuit = new WorkoutSessionCircuit(this, planned);
+        // Build locally before modifying the aggregate, so validation failures leave no partial import.
+        var stations = block.steps().stream()
+                .map(step -> WorkoutSessionExercise.circuitStation(step.exercise(), circuit)).toList();
+        circuits.add(circuit);
+        stations.forEach(this::addSessionExercise);
+        return circuit;
+    }
+
+    public List<WorkoutSessionCircuit> getCircuits() {
+        return circuits.stream().sorted(java.util.Comparator.comparingInt(WorkoutSessionCircuit::getFirstExerciseOrder)).toList();
+    }
 
     protected WorkoutSession() {
     }
@@ -94,6 +136,22 @@ public class WorkoutSession extends BaseEntity {
         sessionExercise.setWorkoutSession(this);
     }
 
+    /** Snapshot only: importing a plan must never populate measured results. */
+    public WorkoutSessionCardioBlock addCardioBlock(WorkoutDayCardioBlock planned) {
+        requireInProgress();
+        var block = WorkoutSessionCardioBlock.snapshot(this, planned);
+        if (cardioBlocks.stream().anyMatch(existing -> existing.getBlockOrder() == block.getBlockOrder()))
+            throw new IllegalArgumentException("Duplicate session cardio order");
+        cardioBlocks.add(block);
+        return block;
+    }
+
+    public List<WorkoutSessionCardioBlock> getCardioBlocks() {
+        return cardioBlocks.stream()
+                .sorted(java.util.Comparator.comparingInt(WorkoutSessionCardioBlock::getBlockOrder))
+                .toList();
+    }
+
     public User getUser() {
         return user;
     }
@@ -112,6 +170,19 @@ public class WorkoutSession extends BaseEntity {
 
     public WorkoutSessionIntensity getSessionIntensity() {
         return sessionIntensity;
+    }
+
+    public WorkoutDayType getTrainingDayType() { return trainingDayType; }
+
+    public boolean isTrainingDayTypeManual() { return trainingDayTypeManual; }
+
+    public void setTrainingDayClassification(WorkoutDayType type, boolean manual) {
+        requireInProgress();
+        if (type == WorkoutDayType.REST) {
+            throw new IllegalArgumentException("REST cannot classify an actual workout session");
+        }
+        this.trainingDayType = type;
+        this.trainingDayTypeManual = manual;
     }
 
     public Integer getDurationMinutes() {
@@ -162,6 +233,10 @@ public class WorkoutSession extends BaseEntity {
         if (durationMinutes == null || durationMinutes < 1) {
             throw new IllegalStateException("A completed workout session requires a positive duration");
         }
+        if (cardioBlocks.stream().anyMatch(b -> b.getStatus() == WorkoutSessionCardioBlock.Status.PENDING))
+            throw new IllegalStateException("Resolve pending cardio blocks before completing the session");
+        if (circuits.stream().anyMatch(c -> !c.progress().completed()))
+            throw new IllegalStateException("Resolve circuit stations before completing the session");
         this.status = WorkoutSessionStatus.COMPLETED;
         this.completedAt = completionTime;
     }
