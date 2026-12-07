@@ -2858,6 +2858,22 @@ class FlywayPostgresIntegrationTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.selection").doesNotExist());
         // Explicit modality exclusions are independent of variant exclusions.
+        var volumeRoute=route.replace("/exercise-candidates","/volume-targets");
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(volumeRoute)
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.volume.budget.weeklyCeiling").value(12))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.volume.history.status").value("UNKNOWN"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.volume.history.weeks.length()").value(4))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.volume.allocationEstablished").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(volumeRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(volumeRoute)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.volume").doesNotExist());
         var cardioBody="{\"trainingFocus\":\"AEROBIC_ENDURANCE\",\"cardioExcludedModalities\":[\"WALK\"]}";
         var cardioResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
                 .header("Authorization",bearer).contentType("application/json").content(cardioBody))

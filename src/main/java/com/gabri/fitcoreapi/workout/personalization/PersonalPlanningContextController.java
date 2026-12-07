@@ -16,7 +16,13 @@ import java.time.Instant;
 public class PersonalPlanningContextController {
     private final PersonalPlanningContextService service;
     private final PersonalExerciseSelectionService exercises;
-    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises){this.service=service;this.exercises=exercises;}
+    private final PersonalVolumeService volume;
+    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises,PersonalVolumeService volume){this.service=service;this.exercises=exercises;this.volume=volume;}
+    @PostMapping("/volume-targets")
+    @Operation(summary="Inspect provisional resistance exposure preferences and recorded workload; no prescription or plan writes")
+    public PersonalVolumeService.Result volume(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
+        return volume.inspect(userId,request);
+    }
     @PostMapping("/exercise-candidates")
     @Operation(summary="Inspect audited compatible exercise candidates; no generated plan or prescription")
     public PersonalExerciseSelectionService.Result candidates(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
