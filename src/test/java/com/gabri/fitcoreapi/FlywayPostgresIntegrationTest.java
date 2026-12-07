@@ -2874,6 +2874,31 @@ class FlywayPostgresIntegrationTest {
                 .header("Authorization",bearer).contentType("application/json").content("{}"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.volume").doesNotExist());
+        var prescriptionRoute=route.replace("/exercise-candidates","/prescription-options");
+        var optionsResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(prescriptionRoute)
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.prescriptions.allocationEstablished").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
+                .andReturn().getResponse().getContentAsString();
+        var prescriptions=weeklyJson.readTree(optionsResponse).get("prescriptions");
+        org.junit.jupiter.api.Assertions.assertTrue(prescriptions.get("availableOptions").asInt()>0);
+        for(var option:prescriptions.get("options")){
+            org.junit.jupiter.api.Assertions.assertNotEquals("chestPressMachinePronatedMediumGrip",option.get("variantCode").asText());
+            org.junit.jupiter.api.Assertions.assertTrue(option.get("targetLoadKg").isNull());
+            if(option.get("status").asText().equals("OPTION_AVAILABLE")){
+                org.junit.jupiter.api.Assertions.assertTrue(option.get("sets").get("max").asInt()<=2);
+                if(option.get("unit").asText().equals("SECONDS"))org.junit.jupiter.api.Assertions.assertTrue(option.get("rirMin").isNull());
+                else org.junit.jupiter.api.Assertions.assertTrue(option.get("rirMin").asInt()>0);
+            }
+        }
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(prescriptionRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(prescriptionRoute)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.prescriptions").doesNotExist());
         var cardioBody="{\"trainingFocus\":\"AEROBIC_ENDURANCE\",\"cardioExcludedModalities\":[\"WALK\"]}";
         var cardioResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
                 .header("Authorization",bearer).contentType("application/json").content(cardioBody))
