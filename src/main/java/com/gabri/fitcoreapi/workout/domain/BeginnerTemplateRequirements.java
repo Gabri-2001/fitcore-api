@@ -56,6 +56,9 @@ public final class BeginnerTemplateRequirements {
         Map.entry("overheadTricepsExtensionDumbbellSeated",Set.of(DUMBBELLS,STABLE_SEAT))
     );
 
+    /** Exact scope of the curated library; not a claim about the full catalogue. */
+    public static Set<String> reviewedVariantCodes() { return EXERCISES.keySet(); }
+
     public static Optional<Set<TemplateCapability>> forVariant(String code) {
         return Optional.ofNullable(EXERCISES.get(code));
     }

@@ -29,15 +29,15 @@ public final class WeeklyTrainingAnalysis {
         boolean usable() { return active && !visualOnly; }
         // V13 marks these regions visual-only, but the catalogue explicitly assigns
         // exercise roles to them. Use only as group evidence, never individual muscles.
-        boolean groupOnly() {
+        public boolean groupOnly() {
             return active && visualOnly && switch(group) {
                 case CHEST -> Set.of("PECTORAL_UPPER","PECTORAL_MIDDLE","PECTORAL_LOWER").contains(muscleCode);
                 case HAMSTRINGS -> muscleCode.equals("HAMSTRINGS_REGION");
                 default -> false;
             };
         }
-        boolean usableForGroup() { return usable() || groupOnly(); }
-        boolean uncertain() { return evidence != EvidenceLevel.HIGH && evidence != EvidenceLevel.MEDIUM; }
+        public boolean usableForGroup() { return usable() || groupOnly(); }
+        public boolean uncertain() { return evidence != EvidenceLevel.HIGH && evidence != EvidenceLevel.MEDIUM; }
     }
 
     /** Effective sets already reflect circuit rounds. PER_SIDE affects dose, never logical set count. */

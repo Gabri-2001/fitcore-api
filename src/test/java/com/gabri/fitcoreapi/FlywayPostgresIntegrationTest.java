@@ -2801,4 +2801,57 @@ class FlywayPostgresIntegrationTest {
         assertEquals(goals,jdbcTemplate.queryForObject("select count(*) from goal_profiles",Long.class));
         assertEquals(profiles,jdbcTemplate.queryForObject("select count(*) from training_profiles",Long.class));
     }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void personalizedCandidatePoolUsesActualAuditedCatalogueAndOwnerConstraints() throws Exception {
+        var user=new com.gabri.fitcoreapi.user.domain.User("Candidate selection","candidate-selection@test.invalid",25,null,null);
+        var other=new com.gabri.fitcoreapi.user.domain.User("Other candidate","candidate-other@test.invalid",25,null,null);
+        templateEntityManager.persist(user);templateEntityManager.persist(other);
+        templateEntityManager.persist(new com.gabri.fitcoreapi.auth.domain.UserCredential(user,"test-hash",
+                com.gabri.fitcoreapi.auth.domain.UserRole.USER));templateEntityManager.flush();
+        var date=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        var all=java.util.EnumSet.allOf(com.gabri.fitcoreapi.workout.domain.TemplateCapability.class);
+        var profile=new com.gabri.fitcoreapi.workout.personalization.TrainingProfile.Snapshot(
+                com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER,
+                com.gabri.fitcoreapi.workout.personalization.PersonalPlanningContext.GuidancePreference.GUIDED,
+                com.gabri.fitcoreapi.workout.personalization.PersonalPlanningContext.ScopeDeclaration.NO_KNOWN_RESTRICTIONS_DECLARED,
+                new com.gabri.fitcoreapi.workout.personalization.PersonalPlanningContext.Availability(java.util.Set.of(1,4),
+                    java.util.Map.of(1,45,4,45),90),all,java.util.Set.of("chestPressMachinePronatedMediumGrip"));
+        trainingProfiles.save(user.getId(),0,profile);
+        var goal=new com.gabri.fitcoreapi.goal.domain.GoalProfile(com.gabri.fitcoreapi.goal.domain.GoalType.MUSCLE_GAIN,
+                null,null,null,null,null,1,true,date,null,null,null,null,null,2,
+                java.util.List.of(com.gabri.fitcoreapi.muscle.domain.MuscleGroup.CHEST));
+        goal.setUser(user);templateEntityManager.persist(goal);templateEntityManager.flush();
+        var route="/api/users/"+user.getId()+"/personal-planning/exercise-candidates";
+        var bearer="Bearer "+templateJwt.generateToken(org.springframework.security.core.userdetails.User.withUsername(user.getEmail())
+                .password("test-hash").roles("USER").build());
+        var body="{\"trainingFocus\":\"HYPERTROPHY\"}";
+        long before=jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class);
+        var response=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.selection.auditedVariants").value(45))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canGenerate").value(false))
+                .andReturn().getResponse().getContentAsString();
+        var selection=weeklyJson.readTree(response).get("selection");
+        org.junit.jupiter.api.Assertions.assertTrue(selection.get("unauditedVariants").asInt()>0);
+        org.junit.jupiter.api.Assertions.assertTrue(selection.get("eligibleVariants").asInt()>0);
+        for(var c:selection.get("rankedCandidates")){
+            var code=c.get("code").asText();
+            org.junit.jupiter.api.Assertions.assertTrue(com.gabri.fitcoreapi.workout.domain.BeginnerTemplateRequirements.forVariant(code).isPresent());
+            org.junit.jupiter.api.Assertions.assertNotEquals("chestPressMachinePronatedMediumGrip",code);
+            assertEquals(0,c.get("missing").size());
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(java.util.stream.StreamSupport.stream(selection.get("reviewedNonEligible").spliterator(),false)
+                .anyMatch(c->c.get("code").asText().equals("chestPressMachinePronatedMediumGrip")&&c.get("reasons").toString().contains("USER_EXCLUDED")));
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.selection").doesNotExist());
+        assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
+    }
 }

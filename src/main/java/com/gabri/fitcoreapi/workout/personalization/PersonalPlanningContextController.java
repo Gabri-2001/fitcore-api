@@ -15,7 +15,13 @@ import java.time.Instant;
 @Tag(name="Personal Planning",description="Read-only goal and training context assessment")
 public class PersonalPlanningContextController {
     private final PersonalPlanningContextService service;
-    public PersonalPlanningContextController(PersonalPlanningContextService service){this.service=service;}
+    private final PersonalExerciseSelectionService exercises;
+    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises){this.service=service;this.exercises=exercises;}
+    @PostMapping("/exercise-candidates")
+    @Operation(summary="Inspect audited compatible exercise candidates; no generated plan or prescription")
+    public PersonalExerciseSelectionService.Result candidates(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
+        return exercises.inspect(userId,request);
+    }
     @PostMapping("/assess-context")
     @Operation(summary="Assess current owned goal/profile and explicit focus; no prescription or plan writes")
     public PersonalPlanningContextService.Result assess(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
