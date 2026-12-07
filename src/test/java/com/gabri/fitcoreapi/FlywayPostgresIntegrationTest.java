@@ -2934,6 +2934,25 @@ class FlywayPostgresIntegrationTest {
         org.junit.jupiter.api.Assertions.assertTrue(cardio.get("exclusionsConfirmed").asBoolean());
         assertEquals("BLOCKED",cardio.get("candidates").get(0).get("status").asText());
         org.junit.jupiter.api.Assertions.assertTrue(cardio.get("mainCardioCandidateAvailable").asBoolean());
+        var modalityRoute=route.replace("/exercise-candidates","/cardio-mobility-options");
+        var modalityResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(modalityRoute)
+                .header("Authorization",bearer).contentType("application/json").content(cardioBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.modalities.cardio.length()").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.modalities.cardio[0].modality").value("STATIONARY_BIKE"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.modalities.cardio[0].blocks.length()").value(3))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.mixedStructures.comparisons[0].family").value("AEROBIC_ONLY"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.mixedStructures.comparisons[0].cardioDays").value(2))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(4,weeklyJson.readTree(modalityResponse).get("modalities").get("mobility").size());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(modalityRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(cardioBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(modalityRoute)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.modalities").doesNotExist());
         assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
     }
 }
