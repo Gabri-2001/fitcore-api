@@ -18,7 +18,13 @@ public class PersonalPlanningContextController {
     private final PersonalExerciseSelectionService exercises;
     private final PersonalVolumeService volume;
     private final PersonalPrescriptionService prescriptions;
-    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises,PersonalVolumeService volume,PersonalPrescriptionService prescriptions){this.service=service;this.exercises=exercises;this.volume=volume;this.prescriptions=prescriptions;}
+    private final PersonalWeeklyStructureService structures;
+    public PersonalPlanningContextController(PersonalPlanningContextService service,PersonalExerciseSelectionService exercises,PersonalVolumeService volume,PersonalPrescriptionService prescriptions,PersonalWeeklyStructureService structures){this.service=service;this.exercises=exercises;this.volume=volume;this.prescriptions=prescriptions;this.structures=structures;}
+    @PostMapping("/weekly-structures")
+    @Operation(summary="Compare weekly resistance skeletons and potential exposure; no exercise allocation or plan writes")
+    public PersonalWeeklyStructureService.Result structures(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){
+        return structures.inspect(userId,request);
+    }
     @PostMapping("/prescription-options")
     @Operation(summary="Inspect provisional individual exercise options; no allocation, workout generation or plan writes")
     public PersonalPrescriptionService.Result prescriptions(@PathVariable Long userId,@RequestBody PersonalPlanningContextService.Request request){

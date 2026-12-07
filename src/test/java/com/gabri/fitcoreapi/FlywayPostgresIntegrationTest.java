@@ -2899,6 +2899,32 @@ class FlywayPostgresIntegrationTest {
                 .header("Authorization",bearer).contentType("application/json").content("{}"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.prescriptions").doesNotExist());
+        var structureRoute=route.replace("/exercise-candidates","/weekly-structures");
+        var structureResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(structureRoute)
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.structures.allocationEstablished").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.structures.recoveryEstablished").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canSave").value(false))
+                .andReturn().getResponse().getContentAsString();
+        var structures=weeklyJson.readTree(structureResponse).get("structures");
+        assertEquals(2,structures.get("comparisons").size());
+        for(var comparison:structures.get("comparisons")){
+            assertEquals(7,comparison.get("slots").size());
+            for(var slot:comparison.get("slots")){
+                if(!slot.get("dayType").asText().equals("REST"))
+                    org.junit.jupiter.api.Assertions.assertTrue(java.util.Set.of(1,4).contains(slot.get("position").asInt()));
+                for(var code:slot.get("allowedVariantCodes"))
+                    org.junit.jupiter.api.Assertions.assertNotEquals("chestPressMachinePronatedMediumGrip",code.asText());
+            }
+        }
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(structureRoute.replace("/users/"+user.getId()+"/","/users/"+other.getId()+"/"))
+                .header("Authorization",bearer).contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(structureRoute)
+                .header("Authorization",bearer).contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.structures").doesNotExist());
         var cardioBody="{\"trainingFocus\":\"AEROBIC_ENDURANCE\",\"cardioExcludedModalities\":[\"WALK\"]}";
         var cardioResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
                 .header("Authorization",bearer).contentType("application/json").content(cardioBody))
