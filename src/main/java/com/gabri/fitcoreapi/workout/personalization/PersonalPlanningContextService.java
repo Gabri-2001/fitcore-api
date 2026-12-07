@@ -27,7 +27,20 @@ public class PersonalPlanningContextService {
         this.users=users;this.profiles=profiles;this.goals=goals;this.progress=progress;
     }
     public record Request(ProgramGoal trainingFocus,boolean confirmNoMusclePriorities,
-                          Integer expectedTrainingProfileVersion,Long expectedGoalId,Integer expectedGoalVersion){}
+                          Integer expectedTrainingProfileVersion,Long expectedGoalId,Integer expectedGoalVersion,
+                          List<com.gabri.fitcoreapi.workout.domain.CardioPrescription.Modality> cardioExcludedModalities){
+        public Request(ProgramGoal trainingFocus,boolean confirmNoMusclePriorities,Integer expectedTrainingProfileVersion,
+                       Long expectedGoalId,Integer expectedGoalVersion){
+            this(trainingFocus,confirmNoMusclePriorities,expectedTrainingProfileVersion,expectedGoalId,expectedGoalVersion,null);
+        }
+        public Request{
+            if(cardioExcludedModalities!=null){
+                if(cardioExcludedModalities.stream().anyMatch(Objects::isNull)||new HashSet<>(cardioExcludedModalities).size()!=cardioExcludedModalities.size())
+                    throw new IllegalArgumentException("Invalid or duplicate cardiovascular exclusion");
+                cardioExcludedModalities=List.copyOf(cardioExcludedModalities);
+            }
+        }
+    }
     public record Result(PersonalPlanningContext context,PersonalPlanningReadiness.Report readiness,
                          PersonalGoalAlignment.Report alignment,List<Issue> contextIssues,
                          boolean readyForCandidateSelection,boolean canGenerate,boolean canSave){

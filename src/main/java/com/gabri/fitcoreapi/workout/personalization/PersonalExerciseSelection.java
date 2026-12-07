@@ -11,15 +11,15 @@ import java.util.*;
 /** Deterministic candidate eligibility and ordering, not a prescription or a claim of optimality. */
 public final class PersonalExerciseSelection {
     private PersonalExerciseSelection(){}
-    public static final String POLICY_VERSION="personal-exercise-selection-v1";
-    public static final String REQUIREMENTS_VERSION="beginner-library-requirements-v1";
+    public static final String POLICY_VERSION="personal-exercise-selection-v2";
+    public static final String REQUIREMENTS_VERSION=PersonalCandidateRequirements.VERSION;
     public enum Status { ELIGIBLE, REVIEW_REQUIRED, BLOCKED, UNAUDITED }
     public enum Fit { MAIN, SUPPORT, OUTSIDE }
-    public enum Technique { BEGINNER_LIBRARY_CONTEXT, REVIEW_REQUIRED, UNKNOWN }
+    public enum Technique { BEGINNER_LIBRARY_CONTEXT, ADDITIONAL_AUDIT_CONTEXT, REVIEW_REQUIRED, UNKNOWN }
     public enum Reason { INACTIVE, USER_EXCLUDED, REQUIREMENTS_UNAUDITED, MISSING_CAPABILITIES,
         CAUTION_FLAG, TECHNIQUE_DEPENDENT, NOT_RECOMMENDED, OUTSIDE_FOCUS,
         PRIMARY_MAPPING_MISSING, PRIMARY_EVIDENCE_UNCERTAIN, FOCUS_EVIDENCE_UNCERTAIN,
-        GROUP_ONLY_MAPPING, OTHER_MAPPING_UNCERTAIN, TECHNICAL_METADATA_MISSING }
+        GROUP_ONLY_MAPPING, OTHER_MAPPING_UNCERTAIN, TECHNICAL_METADATA_MISSING, EXPERIENCE_POLICY_REVIEW }
     public record Variant(String code,String name,String exerciseCode,ExerciseCategory category,MovementPattern pattern,
             ContractionType contraction,Laterality laterality,String defaultUnit,boolean active,boolean caution,
             Practicality practicality,EvidenceLevel focusEvidence,Set<TemplateCapability> requirements,List<Activation> activations) {
@@ -82,6 +82,8 @@ public final class PersonalExerciseSelection {
         var missing=unaudited?List.<TemplateCapability>of():v.requirements().stream().filter(x->!c.inventory().contains(x)).sorted().toList();
         if(!missing.isEmpty())reasons.add(Reason.MISSING_CAPABILITIES);
         if(v.caution())reasons.add(Reason.CAUTION_FLAG);
+        if(PersonalCandidateRequirements.requiresIntermediate(v.code())&&c.experience()==com.gabri.fitcoreapi.workout.domain.WorkoutDayTemplate.ExperienceLevel.BEGINNER)
+            reasons.add(Reason.EXPERIENCE_POLICY_REVIEW);
         if(v.practicality()==Practicality.TECHNIQUE_DEPENDENT)reasons.add(Reason.TECHNIQUE_DEPENDENT);
         if(v.practicality()==Practicality.NOT_RECOMMENDED)reasons.add(Reason.NOT_RECOMMENDED);
         var fit=fit(c.goal().trainingFocus(),v.category());
@@ -103,11 +105,12 @@ public final class PersonalExerciseSelection {
             case INACTIVE,USER_EXCLUDED,MISSING_CAPABILITIES,NOT_RECOMMENDED,OUTSIDE_FOCUS->true;default->false;});
         boolean review=reasons.stream().anyMatch(r->switch(r){
             case CAUTION_FLAG,TECHNIQUE_DEPENDENT,PRIMARY_MAPPING_MISSING,PRIMARY_EVIDENCE_UNCERTAIN,
-                    FOCUS_EVIDENCE_UNCERTAIN,TECHNICAL_METADATA_MISSING->true;default->false;});
+                    FOCUS_EVIDENCE_UNCERTAIN,TECHNICAL_METADATA_MISSING,EXPERIENCE_POLICY_REVIEW->true;default->false;});
         var status=unaudited?Status.UNAUDITED:hard?Status.BLOCKED:review?Status.REVIEW_REQUIRED:Status.ELIGIBLE;
         var technique=unaudited?Technique.UNKNOWN:
                 v.caution()||v.practicality()==Practicality.TECHNIQUE_DEPENDENT||v.practicality()==Practicality.NOT_RECOMMENDED
-                        ?Technique.REVIEW_REQUIRED:Technique.BEGINNER_LIBRARY_CONTEXT;
+                        ||reasons.contains(Reason.EXPERIENCE_POLICY_REVIEW)
+                        ?Technique.REVIEW_REQUIRED:PersonalCandidateRequirements.additional(v.code())?Technique.ADDITIONAL_AUDIT_CONTEXT:Technique.BEGINNER_LIBRARY_CONTEXT;
         return new Candidate(v.code(),v.name(),v.exerciseCode(),v.category(),v.pattern(),v.contraction(),v.laterality(),
                 v.defaultUnit(),status,fit,technique,v.requirements(),missing,groups,List.copyOf(reasons));
     }

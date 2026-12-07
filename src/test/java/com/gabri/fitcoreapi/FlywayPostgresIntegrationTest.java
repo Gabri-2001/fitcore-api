@@ -2831,15 +2831,20 @@ class FlywayPostgresIntegrationTest {
         var response=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
                 .header("Authorization",bearer).contentType("application/json").content(body))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.selection.auditedVariants").value(45))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.selection.auditedVariants").value(com.gabri.fitcoreapi.workout.personalization.PersonalCandidateRequirements.reviewedCodes().size()))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.canGenerate").value(false))
                 .andReturn().getResponse().getContentAsString();
-        var selection=weeklyJson.readTree(response).get("selection");
+        var candidateResult=weeklyJson.readTree(response);
+        assertEquals(0,candidateResult.get("reviewedCodesAbsentFromActiveCatalogue").size());
+        assertEquals(7,candidateResult.get("cardio").get("candidates").size());
+        org.junit.jupiter.api.Assertions.assertFalse(candidateResult.get("cardio").get("exclusionsConfirmed").asBoolean());
+        org.junit.jupiter.api.Assertions.assertFalse(candidateResult.get("coverage").get("doseCoverageEstablished").asBoolean());
+        var selection=candidateResult.get("selection");
         org.junit.jupiter.api.Assertions.assertTrue(selection.get("unauditedVariants").asInt()>0);
         org.junit.jupiter.api.Assertions.assertTrue(selection.get("eligibleVariants").asInt()>0);
         for(var c:selection.get("rankedCandidates")){
             var code=c.get("code").asText();
-            org.junit.jupiter.api.Assertions.assertTrue(com.gabri.fitcoreapi.workout.domain.BeginnerTemplateRequirements.forVariant(code).isPresent());
+            org.junit.jupiter.api.Assertions.assertTrue(com.gabri.fitcoreapi.workout.personalization.PersonalCandidateRequirements.forVariant(code).isPresent());
             org.junit.jupiter.api.Assertions.assertNotEquals("chestPressMachinePronatedMediumGrip",code);
             assertEquals(0,c.get("missing").size());
         }
@@ -2852,6 +2857,16 @@ class FlywayPostgresIntegrationTest {
                 .header("Authorization",bearer).contentType("application/json").content("{}"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.selection").doesNotExist());
+        // Explicit modality exclusions are independent of variant exclusions.
+        var cardioBody="{\"trainingFocus\":\"AEROBIC_ENDURANCE\",\"cardioExcludedModalities\":[\"WALK\"]}";
+        var cardioResponse=templateMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                .header("Authorization",bearer).contentType("application/json").content(cardioBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var cardio=weeklyJson.readTree(cardioResponse).get("cardio");
+        org.junit.jupiter.api.Assertions.assertTrue(cardio.get("exclusionsConfirmed").asBoolean());
+        assertEquals("BLOCKED",cardio.get("candidates").get(0).get("status").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(cardio.get("mainCardioCandidateAvailable").asBoolean());
         assertEquals(before,jdbcTemplate.queryForObject("select count(*) from workout_plans",Long.class));
     }
 }
